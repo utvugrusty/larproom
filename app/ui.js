@@ -1,4 +1,5 @@
 // Larproom's screens: Home, Import, the Edit and Darkroom sides, and the sheets that open over them.
+import * as fx from './fx.js';
 import * as input from './input.js';
 import * as lab from './lab.js';
 import * as render from './render.js';
@@ -59,6 +60,7 @@ let current = null;          // { actions(a, v), hints(), leave() }
 const stack = [];            // overlays, last on top
 // each area of the app (Home, the darkroom side, the editor side) can be set to the clean Min look or the Max look
 function go(scr) {
+  document.querySelectorAll('.safelight').forEach((e) => e.remove());
   if (current && current.leave) current.leave();
   while (stack.length) closeOverlay();
   current = scr;
@@ -72,8 +74,28 @@ function go(scr) {
 }
 function setTop(crumbs) {
   top.replaceChildren(h('span.brand', {}, 'Larproom'), ...crumbs.map((c) => h('span.crumb', {}, '/ ' + c)), h('span.sp'),
-    h('span.tag', {}, INFO.portable ? 'Portable' : 'Data in your user folder'));
+    hudEl, h('span.tag', {}, INFO.portable ? 'Portable' : 'Data in your user folder'));
+  paintHud();
 }
+// ---------- the player card: XP, level and title
+let hudEl = h('button.hud', { title: 'Your level. Everything you do earns XP.', onclick: () => openOverlay(PlayerSheet()) });
+let XP, COMBO;
+function paintHud(bump) {
+  if (!XP) return;
+  const { lv, into, of } = XP.state();
+  hudEl.replaceChildren(h('b', {}, `LV ${lv}`), h('span.xbar', {}, h('i', { style: { width: `${Math.round(into / of * 100)}%` } })), h('em', {}, fx.titleFor(lv)));
+  if (bump) fx.wiggle(hudEl, 'wiggle');
+}
+const ACH_ALL = { firstImport: 'First Roll!', firstDevelop: 'Lights Out!', firstPick: 'Star Picker', firstExport: 'Out in the World', combo10: 'Slider Storm', keeper10: 'Ruthless Editor', filmFlip: 'Film Flipper' };
+function PlayerSheet() {
+  return { mount(el) {
+    const { lv, into, of } = XP.state(), have = (SETTINGS.xp && SETTINGS.xp.ach) || {};
+    el.append(h('div.sheet', {}, h('h2', {}, `Level ${lv}: ${fx.titleFor(lv)}`),
+      h('p.sub', {}, `${into} / ${of} XP to the next level. Importing, editing, picking, developing and exporting all earn XP.`),
+      h('div.list', {}, ...Object.entries(ACH_ALL).map(([k, name]) => h('div.item.ach' + (have[k] ? '.got' : ''), {}, h('span', {}, (have[k] ? '\u2605 ' : '\u2606 ') + name))))));
+  } };
+}
+const xpAt = (n, el, label) => { if (!XP) return; const r = el && el.getBoundingClientRect(); XP.award(n, label, r ? r.left + r.width / 2 : innerWidth / 2, r ? r.top : innerHeight / 2); };
 function openOverlay(ov) {
   const el = h('div.ov');
   el.addEventListener('pointerdown', (e) => { if (e.target === el && !ov.modal) { closeOverlay(); } });
@@ -386,7 +408,7 @@ function Library(selDir) {
       thumbFor(cur.dir, f, cur.roll).then((c) => { if (c) img.replaceChildren(c); });
       const edited = f.look || f.adj || f.curve || f.hsl || f.ev;
       const L = Object.assign({}, cur.roll, f.look || {}), s = byKey(L.stock);
-      grid.append(h(`button.pcell${f.mark === 'fav' ? '.pick' : f.mark === 'skip' ? '.rej' : ''}`, { nav: true, 'data-i': i,
+      grid.append(h(`button.pcell${f.mark === 'fav' ? '.pick' : f.mark === 'skip' ? '.rej' : ''}`, { nav: true, 'data-i': i, style: { '--i': Math.min(i, 24) },
         onclick: () => open(i),
         oncontextmenu: (e) => popAt([['Open in the editor', () => open(i)], [f.mark === 'fav' ? 'Remove the pick' : 'Pick', () => { f.mark = f.mark === 'fav' ? null : 'fav'; api.saveRoll(cur.dir, cur.roll); paintMain(); }], [f.mark === 'skip' ? 'Remove the reject' : 'Reject', () => { f.mark = f.mark === 'skip' ? null : 'skip'; api.saveRoll(cur.dir, cur.roll); paintMain(); }], ['Remove from the album…', () => removePhoto(i), true]], e) },
         img, h('span.pn', {}, f.name.replace(/\.[^.]+$/, '')),
@@ -498,6 +520,7 @@ function Importer(opts = {}) {
         off(); closeOverlay();
         const n = res.added ?? files.length;
         toast(`${n} photo${n === 1 ? '' : 's'} in ${res.roll.name}.`, 2600);
+        fx.confetti(90); fx.banner(`+${n} PHOTO${n === 1 ? '' : 'S'}!`, `into ${res.roll.name}`, '#ffd166'); sfx('tada'); XP.award(5 + n * 2, 'IMPORT', innerWidth / 2, innerHeight * 0.6); XP.unlock('firstImport');
         go(Library(res.dir));
       } catch (e) { off(); closeOverlay(); toast('Import failed: ' + e.message, 5000); }
       return;
@@ -866,7 +889,12 @@ function GrainLab(dir, album, startAt = 0) {
     d.row = row;
     d.sync = () => { const v = d.get(); inp.value = v; val.textContent = d.fmt(v); row.classList.toggle('mod', v !== d.def); };
     inp.addEventListener('pointerdown', () => { select(d); gesture(); });
-    inp.addEventListener('input', () => { d.set(+inp.value); d.sync(); changed(d); });
+    inp.addEventListener('input', () => {
+      d.set(+inp.value); d.sync(); changed(d);
+      const r = inp.getBoundingClientRect(), k = (+inp.value - d.min) / ((d.max - d.min) || 1), x = r.left + 8 + (r.width - 16) * k, y = r.top + r.height / 2;
+      fx.burst(x, y, { n: 3, speed: 70, life: 0.45, grav: 90, colors: ['#ffd166', '#ff4fa3', '#5ad1ff', '#fff3c4'] });
+      sfx('tick', k); COMBO.hit(x, y - 30);
+    });
     inp.addEventListener('change', () => inp.blur());
     row.addEventListener('dblclick', () => { gesture(); d.set(d.def); d.sync(); changed(d); });
     return row;
@@ -903,7 +931,12 @@ function GrainLab(dir, album, startAt = 0) {
     tbBtns.zoom.textContent = zoom > 1 ? '100%' : 'Fit';
     const m = F()?.mark; tbBtns.pick.classList.toggle('on', m === 'fav'); tbBtns.rej.classList.toggle('on', m === 'skip');
   }
-  function mark(m) { gesture(); const f = F(); f.mark = f.mark === m ? null : m; refreshThumb(); save(); paintTb(); }
+  function mark(m) {
+    gesture(); const f = F(); f.mark = f.mark === m ? null : m; refreshThumb(); save(); paintTb();
+    const b = m === 'fav' ? tbBtns.pick : tbBtns.rej;
+    if (f.mark === 'fav') { const r = b.getBoundingClientRect(); fx.stars(r.left + r.width / 2, r.top + r.height / 2, 30); fx.popAt(b, '\u2605 PICK!', '#ffd166', 22); fx.wiggle(canvas, 'popin'); sfx('pick'); xpAt(4, b); XP.count('picks'); XP.unlock('firstPick'); }
+    else if (f.mark === 'skip') { const r = b.getBoundingClientRect(); fx.poof(r.left + r.width / 2, r.top + r.height / 2); fx.popAt(b, 'REJECT', '#ff6b6b', 18); fx.shake(3, 240); sfx('reject'); }
+  }
   function rotate(d) { gesture(); const f = F(); f.rot = (((f.rot || 0) + d) % 360 + 360) % 360; refreshThumb(); changed(); }
   function resetPhoto() { gesture(); const f = F(); FKEYS.filter((k) => k !== 'rot' && k !== 'mark').forEach((k) => delete f[k]); refreshAll(); changed(); }
   let clipboard = null;
@@ -920,6 +953,7 @@ function GrainLab(dir, album, startAt = 0) {
     try {
       const f = F(), r = await lab.developPreview(framePath(dir, f), roll, f, stock(), { auto: true, ev: 0 });
       f.ev = Math.round(clamp(r.ev, -3, 3) * 20) / 20; refreshAll(); changed();
+      fx.sweep(canvas); fx.banner('AUTO!', 'perfect exposure, no effort', '#5ad1ff'); sfx('whoosh'); xpAt(3, canvas);
     } catch (e) { toast('Auto failed: ' + e.message, 4000); }
     busy.classList.remove('on');
   }
@@ -929,6 +963,7 @@ function GrainLab(dir, album, startAt = 0) {
     if (!frames.length) return;
     idx = clamp(i, 0, frames.length - 1); zoom = 1; pan = { x: 0, y: 0 }; original = null; fade = true;
     if (!fromStrip) markCur(); refreshAll(); draw();
+    fx.wiggle(canvas, 'popin'); sfx('tick', 0.5);
   }
   // the film shelf shows the frame you're on, in whichever film you're looking at
   function openFridge() {
@@ -947,6 +982,9 @@ function GrainLab(dir, album, startAt = 0) {
     roll.stock = STOCKS[(i + STOCKS.length) % STOCKS.length].key; SETTINGS.lastStock = roll.stock; saveSettings();
     input.rumble(0.18, 0, 25);
     save(); refreshAll(); fade = true; draw(); refreshThumb();
+    const s = stock(); fx.flash('#fff3c4', 200); sfx('whoosh'); fx.wiggle(canvas, 'popin');
+    const r = canvas.getBoundingClientRect(); fx.pop(r.left + r.width / 2, r.top + r.height * 0.4, s.name.toUpperCase(), '#ffd166', 26); fx.stars(r.left + r.width / 2, r.top + r.height * 0.4, 16);
+    const xs = (SETTINGS.xp ||= { xp: 0, ach: {}, n: {} }); xs.films = xs.films || []; if (!xs.films.includes(s.key)) { xs.films.push(s.key); saveSettings(); if (xs.films.length >= 10) XP.unlock('filmFlip'); }
   }
   const wheelSlots = () => [
     { ic: '▦', name: 'Shelf', v: stock().short, run: () => openFridge() },
@@ -1004,6 +1042,7 @@ function GrainLab(dir, album, startAt = 0) {
         prog.set(n / todo.length, `${n} of ${todo.length}${eta(t0, n, todo.length)}`);
       });
       closeOverlay();
+      fx.confetti(200); fx.banner('EXPORTED!', `${n} photo${n === 1 ? '' : 's'} out the door`, '#7bffb0'); sfx('tada'); XP.award(15 + n * 3, 'EXPORT', innerWidth / 2, innerHeight / 2); XP.unlock('firstExport');
       openOverlay(Confirm('Exported', `${n} photo${n === 1 ? '' : 's'} in ${album.name}/Developed.`, 'Show the folder', () => api.open(out), 'Done'));
     } catch (e) { closeOverlay(); toast('Export stopped: ' + e.message, 6000); }
   }
@@ -1385,6 +1424,7 @@ function SettingsSheet() {
       h('div.list', {},
         h('button.item', { nav: true, onclick: () => { SETTINGS.size = SETTINGS.size === 'web' ? 'full' : 'web'; saveSettings(); paint(); } }, 'Developed size', h('span.r', {}, SETTINGS.size === 'web' ? '2048 px, for posting' : 'Full size')),
         h('button.item', { nav: true, onclick: () => { SETTINGS.quality = (SETTINGS.quality || 92) === 92 ? 97 : 92; saveSettings(); paint(); } }, 'JPEG quality', h('span.r', {}, `${SETTINGS.quality || 92}%`)),
+        h('button.item', { nav: true, onclick: () => { SETTINGS.fx = SETTINGS.fx === false; fx.enabled(SETTINGS.fx !== false); saveSettings(); if (SETTINGS.fx !== false) { fx.confetti(60); sfx('tada'); } paint(); } }, 'Effects', h('span.r', {}, SETTINGS.fx === false ? 'Chill' : 'FLASHY')),
         h('button.item', { nav: true, onclick: () => { SETTINGS.sounds = !SETTINGS.sounds; saveSettings(); if (SETTINGS.sounds) sfx('click'); paint(); } }, 'Darkroom sounds', h('span.r', {}, SETTINGS.sounds ? 'On' : 'Off')),
         h('button.item', { nav: true, onclick: () => { SETTINGS.scan = { neutral: 'warm', warm: 'cool', cool: 'neutral' }[SETTINGS.scan || 'neutral']; saveSettings(); paint(); } }, 'Shoot blind scan style', h('span.r', {}, { neutral: 'Neutral', warm: 'Warm & soft', cool: 'Cool & crisp' }[SETTINGS.scan || 'neutral'])),
         h('button.item', { nav: true, onclick: () => { SETTINGS.channel = SETTINGS.channel === 'beta' ? 'stable' : 'beta'; SETTINGS.lastUpdateCheck = null; SETTINGS.updateWaiting = null; saveSettings(); paint(); } }, 'Update channel', h('span.r', {}, SETTINGS.channel === 'beta' ? 'Beta (early features)' : 'Stable')),
@@ -1468,28 +1508,50 @@ function CreditsSheet() {
 }
 
 // ---------- LARPLAB: load the film
-// little sounds, made on the spot (off unless turned on in Settings)
+// little chiptune sounds, made on the spot
 let AC;
-function sfx(kind) {
+function tones(seq, type = 'square', vol = 0.06) {
+  const t0 = AC.currentTime;
+  for (const [f, at, dur, f2] of seq) {
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0 + at);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + at + dur);
+    g.gain.setValueAtTime(vol, t0 + at); g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+    o.connect(g); g.connect(AC.destination); o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
+  }
+}
+function noise(dur, from, to, vol = 0.1, type = 'lowpass') {
+  const t = AC.currentTime, n = AC.createBuffer(1, Math.ceil(AC.sampleRate * dur), AC.sampleRate), d = n.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  const src = AC.createBufferSource(); src.buffer = n; const f = AC.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  const g = AC.createGain(); g.gain.value = vol; src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t);
+}
+let lastTick = 0;
+function sfx(kind, arg = 0) {
   if (!SETTINGS.sounds) return;
   try {
     AC = AC || new AudioContext();
     const t = AC.currentTime, g = AC.createGain(); g.connect(AC.destination);
-    if (kind === 'click') {
-      const o = AC.createOscillator(); o.type = 'square'; o.frequency.value = 1800; o.connect(g);
-      g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03); o.start(t); o.stop(t + 0.04);
-    } else if (kind === 'slosh') {
-      const n = AC.createBuffer(1, AC.sampleRate * 0.6, AC.sampleRate), d = n.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length);
-      const src = AC.createBufferSource(); src.buffer = n;
-      const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(500, t); f.frequency.linearRampToValueAtTime(1400, t + 0.3); f.frequency.linearRampToValueAtTime(400, t + 0.6);
-      src.connect(f); f.connect(g); g.gain.value = 0.12; src.start(t);
-    } else if (kind === 'ding') {
-      const o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = 1320; o.connect(g);
-      g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2); o.start(t); o.stop(t + 1.3);
+    switch (kind) {
+      case 'click': { const o = AC.createOscillator(); o.type = 'square'; o.frequency.value = 1800; o.connect(g);
+        g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03); o.start(t); o.stop(t + 0.04); break; }
+      case 'slosh': { noise(0.6, 500, 1400, 0.12); break; }
+      case 'ding': { const o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = 1320; o.connect(g);
+        g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2); o.start(t); o.stop(t + 1.3); break; }
+      case 'pick': tones([[660, 0, 0.09], [880, 0.07, 0.09], [1320, 0.14, 0.18]]); break;
+      case 'reject': tones([[330, 0, 0.1, 200], [180, 0.09, 0.2, 90]], 'sawtooth', 0.05); break;
+      case 'level': tones([[523, 0, 0.12], [659, 0.1, 0.12], [784, 0.2, 0.12], [1047, 0.3, 0.12], [784, 0.42, 0.1], [1047, 0.5, 0.35]], 'square', 0.07); break;
+      case 'coin': tones([[988, 0, 0.06], [1319 * (1 + arg * 0.04), 0.06, 0.28]], 'square', 0.05); break;
+      case 'whoosh': noise(0.28, 400, 4000, 0.09, 'bandpass'); break;
+      case 'stamp': tones([[140, 0, 0.18, 45]], 'sine', 0.22); noise(0.12, 2000, 200, 0.12); break;
+      case 'count': tones([[440, 0, 0.12]], 'square', 0.07); break;
+      case 'go': tones([[880, 0, 0.35], [1320, 0.05, 0.3]], 'square', 0.07); break;
+      case 'snip': noise(0.09, 6000, 1500, 0.14, 'highpass'); tones([[1500, 0, 0.05, 700]], 'square', 0.04); break;
+      case 'tick': { const n = performance.now(); if (n - lastTick < 45) break; lastTick = n; tones([[500 + arg * 700, 0, 0.04]], 'triangle', 0.045); break; }
+      case 'tada': tones([[523, 0, 0.1], [523, 0.12, 0.1], [523, 0.24, 0.1], [698, 0.36, 0.45]], 'square', 0.07); break;
     }
   } catch {}
 }
+window.__sfx = sfx;
 
 // ---------- DARKROOM: one strip, from the canister to the prints
 function Darkroom(dir, roll) {
@@ -1620,7 +1682,10 @@ function Darkroom(dir, roll) {
   function keeper() {
     const i = st.index, f = frames[i]; if (f.cut || busy || !roll.developed) return;
     tickDirty = true; f.keep = !f.keep; if (!f.keep) delete f.keep;
-    saveSoon(); sfx('click'); input.rumble(0.12, 0, 25); st.redraw(i); sync();
+    saveSoon(); input.rumble(0.12, 0, 25); st.redraw(i); sync();
+    const e = st.slot(i);
+    if (f.keep) { sfx('stamp'); if (e) { const r = e.getBoundingClientRect(); fx.stars(r.left + r.width / 2, r.top + r.height / 2, 34); fx.pop(r.left + r.width / 2, r.top + r.height / 2, 'KEEP!', '#ffd166', 28); } fx.shake(4, 220); fx.flash('#ffd16655', 200); xpAt(3, e); if (XP.count('keeps') === 10) XP.unlock('keeper10'); }
+    else { sfx('click'); fx.wiggle(e, 'wiggle'); }
   }
   function nextUncut(from) { for (let d = 1; d < frames.length; d++) { const j = from + d; if (j < frames.length && !frames[j].cut) return j; } return from; }
   function cutIt() {
@@ -1630,7 +1695,8 @@ function Darkroom(dir, roll) {
     const e = st.slot(i);
     tickDirty = true; f.cut = true; delete f.keep; saveSoon();
     e.append(h('div.snip', {}, h('i.scis'), h('i.cutline.l'), h('i.cutline.r')));
-    e.classList.add(REDUCED ? 'dropped' : 'cutting'); sfx('click'); input.rumble(0.35, 0.1, 160);
+    e.classList.add(REDUCED ? 'dropped' : 'cutting'); sfx('snip'); input.rumble(0.35, 0.1, 160);
+    { const r = e.getBoundingClientRect(); fx.pop(r.left + r.width / 2, r.top + r.height / 2, 'SNIP!', '#ff6b6b', 26); setTimeout(() => { fx.poof(r.left + r.width / 2, r.top + r.height * 0.8); fx.shake(5, 260); sfx('reject'); }, 450); }
     setTimeout(() => {
       e.classList.remove('cutting', 'dropped'); e.querySelector('.snip')?.remove();
       st.redraw(i).then(() => { busy = false; decorate(i, e); const n = nextUncut(i); if (n !== i) st.to(n); sync(); });
@@ -1641,6 +1707,11 @@ function Darkroom(dir, roll) {
     if (running || roll.developed || !frames.length) return;
     running = true; setStage(1, true); st.to(0);
     const n = frames.length, pace = REDUCED ? 0 : Math.min(260, 2600 / n);
+    if (!REDUCED && SETTINGS.fx !== false) {   // 3, 2, 1, lights out
+      for (const c of ['3', '2', '1']) { fx.banner(c, 'lights out', '#ff6b6b'); sfx('count'); input.rumble(0.2, 0, 60); await new Promise((rs) => setTimeout(rs, 520)); }
+      fx.banner('DEVELOP!', '', '#ffd166'); sfx('go'); fx.flash('#ff2a2a66', 500); fx.shake(6, 300);
+    }
+    const safe = h('div.safelight'); document.body.append(safe);
     sfx('slosh'); input.rumble(0.55, 0.35, 420);
     try {
       for (let i = 0; i < n; i++) {
@@ -1654,17 +1725,18 @@ function Darkroom(dir, roll) {
         await api.writeFile(`${dir}${SEP}.scans${SEP}${String(i + 1).padStart(4, '0')}.jpg`, await render.jpeg(c, 0.9));
         devd.add(i); thumbs[i] = null; scans.delete(i);
         await st.redraw(i, true); st.to(i);
-        const e = st.slot(i); if (e) replay(e, 'frin');
-        sfx('click'); input.rumble(0.12, 0, 30);
+        const e = st.slot(i); if (e) { replay(e, 'frin'); const r = e.getBoundingClientRect(); fx.stars(r.left + r.width / 2, r.top + r.height / 2, 14); fx.pop(r.left + r.width / 2, r.top + 10, `#${i + 1}`, '#fff3c4', 16); }
+        fx.flash('#ffffff33', 160); sfx('coin', i); input.rumble(0.12, 0, 30);
         const left = pace - (performance.now() - t0); if (left > 0) await new Promise((rs) => setTimeout(rs, left));
       }
       roll.developed = true; roll.developedAt = Date.now();
       await api.saveRoll(dir, roll);
-      devNote.textContent = 'Developed.'; sfx('ding'); input.rumble(0.3, 0.6, 160);
+      devNote.textContent = 'Developed.'; sfx('ding'); input.rumble(0.3, 0.6, 160); safe.remove();
+      fx.confetti(200); fx.banner('DEVELOPED!', `${n} frame${n === 1 ? '' : 's'} in the can`, '#ffd166'); sfx('tada'); XP.award(20 + n * 2, 'DEVELOPED', innerWidth / 2, innerHeight * 0.6); XP.unlock('firstDevelop');
       await new Promise((rs) => setTimeout(rs, REDUCED ? 100 : 700));
       running = false; tickDirty = true; setStage(2, true); st.to(0);
     } catch (e) {
-      running = false; setStage(0, true); toast('The lab stopped: ' + e.message, 6000);
+      safe.remove(); running = false; setStage(0, true); toast('The lab stopped: ' + e.message, 6000);
     }
   }
   async function exportRoll(fIds, sIds) {
@@ -1697,6 +1769,7 @@ function Darkroom(dir, roll) {
         prog.set(1);
       }
       closeOverlay();
+      fx.confetti(220); fx.banner('PRINTED!', 'fresh off the enlarger', '#7bffb0'); sfx('tada'); XP.award(20, 'PRINT', innerWidth / 2, innerHeight / 2); XP.unlock('firstExport');
       openOverlay(Confirm('Exported', `Your prints are in ${roll.name}/Developed.`, 'Show the folder', () => api.open(out), 'Done'));
     } catch (e) { closeOverlay(); toast('Export stopped: ' + e.message, 6000); }
   }
@@ -1852,6 +1925,10 @@ let inputAction;
   SEP = INFO.platform === 'win32' ? '\\' : '/';
   SETTINGS = await api.getSettings();
   STOCKS = await lab.loadStocks();
+  if (SETTINGS.sounds === undefined) { SETTINGS.sounds = true; saveSettings(); }
+  fx.enabled(SETTINGS.fx !== false); fx.init();
+  XP = fx.createXP(() => SETTINGS, saveSettings, paintHud);
+  COMBO = fx.createCombo((n) => { xpAt(2 + n / 5, null, 'COMBO'); sfx('level'); if (n >= 10) XP.unlock('combo10'); });
   try { STATS = await (await fetch('films/stats.json')).json(); BLURBS = await (await fetch('films/blurbs.json')).json(); } catch {}
   try { await Promise.all(['28px "Pixel Head"', '12px "Pixel Body"'].map((f) => document.fonts.load(f))); } catch {}
   inputAction = (a, v) => {
