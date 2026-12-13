@@ -25,7 +25,7 @@ jobs:
         run: npm run dist:mac
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - uses: actions/upload-artifact@v4
-        with: { name: Larproom-mac, path: dist/*.zip, retention-days: 30 }
+        with: { name: Stockroom-mac, path: dist/*.zip, retention-days: 30 }
 
   windows:
     runs-on: windows-latest
@@ -38,7 +38,7 @@ jobs:
         run: npm run dist:win
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - uses: actions/upload-artifact@v4
-        with: { name: Larproom-windows, path: dist/*-windows-portable.exe, retention-days: 30 }
+        with: { name: Stockroom-windows, path: dist/*-windows-portable.exe, retention-days: 30 }
 
   linux:
     runs-on: ubuntu-latest
@@ -50,7 +50,7 @@ jobs:
       - name: Build the Linux AppImage (Steam Deck too)
         run: npm run dist:linux
       - uses: actions/upload-artifact@v4
-        with: { name: Larproom-linux, path: dist/*.AppImage, retention-days: 30 }
+        with: { name: Stockroom-linux, path: dist/*.AppImage, retention-days: 30 }
 
   release:
     needs: [mac, windows, linux]
