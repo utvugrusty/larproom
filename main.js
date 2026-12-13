@@ -124,7 +124,20 @@ function nextRoll() {
   for (const d of fs.readdirSync(ROLLS)) { const m = /^Roll (\d+)/.exec(d); if (m) n = Math.max(n, +m[1]); }
   return n + 1;
 }
+function albumDir(name) {          // an album is a folder named for it; a second one with the same name gets a number
+  const base = String(name || 'Album').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Album';
+  let d = path.join(ROLLS, base), k = 2;
+  while (fs.existsSync(d)) d = path.join(ROLLS, `${base} ${k++}`);
+  return d;
+}
 function newRoll(meta) {
+  if (meta && meta.mode === 'album') {
+    const dir = albumDir(meta.name);
+    fs.mkdirSync(dir, { recursive: true });
+    const roll = { version: 1, created: Date.now(), ...meta, name: String(meta.name || path.basename(dir)).trim() || path.basename(dir) };
+    writeJSON(path.join(dir, 'roll.json'), roll);
+    return { dir, roll };
+  }
   const n = nextRoll();
   const t = new Date();
   const day = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
@@ -138,9 +151,19 @@ function newRoll(meta) {
 
 // ---- updating from GitHub Releases: download the new app next to the data, swap it in after quitting
 const ASSET_END = { darwin: '-mac.zip', win32: '-windows-portable.exe', linux: '-linux.AppImage' };
+// "1.2.0" beats "1.2.0-beta.3", which beats "1.2.0-beta.2" and anything older
 function newer(a, b) {
-  const pa = String(a || '').split('.').map(Number), pb = String(b || '').split('.').map(Number);
-  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
+  const split = (v) => { const [base, pre] = String(v || '').replace(/^v/, '').split('-'); return { n: base.split('.').map(Number), pre: pre ? pre.split('.').map((x) => (/^\d+$/.test(x) ? +x : x)) : null }; };
+  const A = split(a), B = split(b);
+  for (let i = 0; i < 3; i++) { if ((A.n[i] || 0) !== (B.n[i] || 0)) return (A.n[i] || 0) > (B.n[i] || 0); }
+  if (!A.pre || !B.pre) return !A.pre && !!B.pre;   // the full release is newer than its own beta
+  for (let i = 0; i < Math.max(A.pre.length, B.pre.length); i++) {
+    const x = A.pre[i], y = B.pre[i];
+    if (x === y) continue;
+    if (x === undefined) return false; if (y === undefined) return true;
+    if (typeof x === 'number' && typeof y === 'number') return x > y;
+    return String(x) > String(y);
+  }
   return false;
 }
 // what gets replaced: the .app, the portable .exe or the AppImage. null when it can't be (not packaged,
@@ -286,7 +309,8 @@ function menuBar(win) {
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
     ] }] : []),
     { label: 'File', submenu: [
-      { label: 'New Roll…', accelerator: 'CmdOrCtrl+N', click: send('new-edit') },
+      { label: 'Import Photos…', accelerator: 'CmdOrCtrl+I', click: send('new-edit') },
+      { label: 'New Darkroom Roll…', accelerator: 'CmdOrCtrl+N', click: send('new-blind') },
       { type: 'separator' },
       { label: 'Develop / Print Roll…', accelerator: 'CmdOrCtrl+E', click: send('export') },
       { label: 'Delete Roll…', accelerator: 'CmdOrCtrl+Backspace', click: send('delete') },
@@ -413,6 +437,33 @@ app.whenReady().then(() => {
     writeJSON(path.join(dir, 'roll.json'), roll);
     return { dir, roll };
   });
+  // add photos to an album that's already there: always copied into the album's own folder
+  ipcMain.handle('roll:add', async (e, dir, files) => {
+    const full = path.resolve(dir);
+    if (path.dirname(full) !== path.resolve(ROLLS)) throw new Error('That isn\'t an album folder.');
+    const roll = readJSON(path.join(full, 'roll.json'), null);
+    if (!roll) throw new Error('That album has no roll.json.');
+    const done = readJSON(path.join(DATA, 'imported.json'), {});
+    const have = new Set((roll.frames || []).map((f) => `${f.name}|${f.time}`));
+    const frames = roll.frames || (roll.frames = []);
+    await fsp.mkdir(path.join(full, 'RAW'), { recursive: true });
+    let added = 0;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      e.sender.send('progress', { what: 'import', done: i + 1, of: files.length });
+      if (have.has(`${f.name}|${f.mtime}`)) continue;            // already in this album
+      let name = f.name;
+      while (fs.existsSync(path.join(full, 'RAW', name))) name = '_' + name;
+      await fsp.copyFile(f.path, path.join(full, 'RAW', name));
+      await fsp.utimes(path.join(full, 'RAW', name), new Date(), new Date(f.mtime)).catch(() => {});
+      done[importKey(f)] = roll.name;
+      frames.push({ file: `RAW/${name}`, name: f.name, time: f.mtime, ev: 0, rot: 0, mark: null });
+      added++;
+    }
+    writeJSON(path.join(DATA, 'imported.json'), done);
+    writeJSON(path.join(full, 'roll.json'), roll);
+    return { dir: full, roll, added };
+  });
   // delete a roll: to the Trash if the drive has one, and its photos can come in from the card again
   ipcMain.handle('roll:delete', async (e, dir) => {
     const full = path.resolve(dir);
@@ -428,15 +479,21 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('open', (e, p) => shell.openPath(p));
   ipcMain.handle('openExternal', (e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
-  ipcMain.handle('update:check', async () => {
+  ipcMain.handle('update:check', async (e, channel) => {
+    const beta = channel === 'beta';   // beta also sees pre-releases; stable only sees the latest full release
     let r;
     for (const repo of REPOS) {
-      r = await net.fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'Larproom', Accept: 'application/vnd.github+json' } });
+      r = await net.fetch(`https://api.github.com/repos/${repo}/releases${beta ? '?per_page=20' : '/latest'}`, { headers: { 'User-Agent': 'Larproom', Accept: 'application/vnd.github+json' } });
       if (r.status !== 404) break;
     }
     if (r.status === 404) return { latest: null, current: app.getVersion() };   // nothing released yet
     if (!r.ok) throw new Error(`GitHub said ${r.status}`);
-    const j = await r.json();
+    let j = await r.json();
+    if (beta) {
+      const all = (Array.isArray(j) ? j : []).filter((x) => !x.draft);
+      if (!all.length) return { latest: null, current: app.getVersion() };
+      j = all.reduce((best, x) => (newer(String(x.tag_name).replace(/^v/, ''), String(best.tag_name).replace(/^v/, '')) ? x : best));
+    }
     lastRelease = j;
     const latest = String(j.tag_name || '').replace(/^v/, '');
     const asset = (j.assets || []).find((a) => a.name.endsWith(ASSET_END[process.platform] || '\0'));

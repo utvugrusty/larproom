@@ -64,6 +64,20 @@ Your `Rolls` and `data` folders aren't touched. The app also looks once a day wh
 To publish a release: raise `version` in `package.json` and push a commit with `[release]` in its
 message. The build puts the app on a GitHub Release named after that version.
 
+### Stable and Beta
+
+Two branches, two channels:
+
+- **`main`** is the stable app. A `[release]` push here publishes a normal release (`1.1.0`) and it's what
+  everyone gets by default.
+- **`beta`** is for new features. A `[release]` push here publishes a *pre-release* whose version has a
+  suffix (`1.2.0-beta.1`, then `-beta.2`, and so on). The build refuses a beta version without the suffix.
+
+In the app, Settings → **Update channel** switches between Stable and Beta. Beta sees both kinds and takes
+whichever is newest. Stable only sees full releases, so betas never reach it. When a beta is ready, merge
+`beta` into `main`, set the version to the plain number (`1.2.0`) and release from `main`; Beta users move
+over to it automatically because `1.2.0` is newer than `1.2.0-beta.3`.
+
 ## Controls
 
 | | Controller | Keyboard |

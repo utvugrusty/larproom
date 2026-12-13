@@ -163,3 +163,61 @@ html { background: var(--ink); } html body { background: transparent; }
 .sexport .seg { white-space: nowrap; }
 
 .stockrow canvas { width: 48px; height: 63px; image-rendering: pixelated; flex: none; }
+
+/* darkroom: the 3D canister, and the scrub bar in pixels */
+.st-can canvas.hero3d { width: 288px; height: 384px; image-rendering: pixelated; filter: drop-shadow(0 8px 0 #0d061888); display: block; }
+.canwrap canvas { display: block; }
+.rbar { height: 14px; background: var(--ink); border: 3px solid var(--line); box-shadow: none; }
+.rbar .rfill { background: linear-gradient(var(--magenta) 0 50%, #c2347f 50%); }
+.rbar .rthumb { top: -9px; width: 14px; height: 28px; margin-left: -7px; background: linear-gradient(var(--gold) 0 50%, var(--amber) 50%); border: 3px solid var(--ink); box-shadow: 0 4px 0 var(--ink); }
+.rticks i.k { background: var(--gold); width: 4px; margin-left: -2px; } .rticks i.c { background: var(--coral); width: 4px; margin-left: -2px; }
+.rscrub { padding: 14px 0; }
+.sv .snip, .sv .cullnote, .sv .devnote, .sv .esum, .sv .elabel { font-family: "Pixel Body", monospace; letter-spacing: 0; text-transform: none; }
+.sv .elabel { font-family: "Pixel Head"; font-size: 9px; color: var(--gold); text-transform: uppercase; }
+.sv .esum, .sv .cullnote { font-size: 16px; color: var(--text); font-weight: 400; }
+.cullbox .keepbtn, .scull .btn { font-size: 11px; }
+.keepbtn .box, .scull .box { border-radius: 0; }
+
+/* ===== home doors ===== */
+.home2.doors { max-width: 1040px; margin: 0 auto; padding-top: 6vh; }
+.hdoors { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.hdoor { text-align: left; padding: 28px 28px 24px; display: flex; flex-direction: column; gap: 12px; min-height: 300px; border: 4px solid var(--line) !important; box-shadow: 8px 8px 0 var(--ink), inset 0 0 0 2px var(--ink) !important; background: #24103f; color: var(--text); }
+.hdoor:hover, .hdoor.focus { transform: translateY(-4px); background: #3a1c5e; }
+.hdoor.edit { background: linear-gradient(#24103f 0 70%, #4a1d63); } .hdoor.dark { background: linear-gradient(#24103f 0 70%, #5c1f55); }
+.hdoor .kick { font-family: "Pixel Head"; font-size: 9px; color: var(--magenta); text-transform: uppercase; }
+.hdoor h2 { margin: 0; font-size: 26px; line-height: 1.3; color: var(--gold); text-shadow: 4px 4px 0 var(--ink); }
+.hdoor p { margin: 0; font-size: 19px; line-height: 1.25; color: var(--text); max-width: 34ch; }
+.hdoor .dstat { margin-top: auto; font-family: "Pixel Head"; font-size: 10px; color: var(--dim); }
+.home2.doors .row3 { margin-top: 36px; }
+
+/* ===== library ===== */
+.library { height: 100%; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+.lside { display: flex; flex-direction: column; gap: 10px; padding: 16px 14px; background: #170a2bf2; border-right: 4px solid var(--ink); min-height: 0; }
+.lhead { display: flex; align-items: center; justify-content: space-between; } .lhead h3 { margin: 0; }
+.alist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 4px 0; }
+.alb { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; background: #24103f; border: 3px solid var(--ink); color: var(--text); font-size: 18px; }
+.alb:hover { background: #3a1c5e; } .alb.on { background: linear-gradient(var(--gold) 0 50%, var(--amber) 50%); color: #2a0f1c; }
+.alb .an { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .alb .ac { font-family: "Pixel Head"; font-size: 9px; opacity: .8; }
+.import { width: 100%; }
+.lmain { padding: 18px 22px; overflow-y: auto; min-height: 0; }
+.mhead { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+.mhead h2 { margin: 0; font-size: 20px; color: var(--gold); text-shadow: 3px 3px 0 var(--ink); } .mhead .mc { font-family: "Pixel Head"; font-size: 9px; color: var(--dim); }
+.mbtns { display: flex; gap: 8px; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.pcell { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #24103f; border: 3px solid var(--ink); color: var(--text); text-align: left; }
+.pcell:hover { background: #3a1c5e; } .pcell.focus { outline: 4px solid var(--gold) !important; outline-offset: 0; z-index: 2; }
+.pcell .pimg { display: grid; place-items: center; height: 130px; background: var(--ink); overflow: hidden; } .pcell .pimg canvas { max-width: 100%; max-height: 130px; width: auto; height: auto; }
+.pcell .pn { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcell .pb { display: flex; justify-content: space-between; align-items: center; min-height: 14px; font-size: 14px; color: var(--gold); } .pcell .pb em { font-style: normal; font-family: "Pixel Head"; font-size: 8px; color: var(--dim); }
+.pcell.pick { border-color: var(--gold); } .pcell.rej { opacity: .5; } .pcell.rej .pb { color: var(--coral); }
+.lempty { max-width: 460px; margin: 12vh auto; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; } .lempty h2 { color: var(--gold); font-size: 16px; } .lempty p { color: var(--dim); font-size: 18px; margin: 0; }
+.lmain { background: #1a0b30f5; }
+
+/* edit: a plain strip of thumbnails along the bottom, like Lightroom's */
+.fstrip-wrap { background: #170a2b; border-top: 4px solid var(--ink); padding: 10px 12px; min-height: 0; overflow: hidden; }
+.fstrip { display: flex; gap: 8px; overflow-x: auto; height: 100%; align-items: center; padding-bottom: 6px; }
+.ft { position: relative; flex: none; height: 92px; min-width: 70px; padding: 4px; background: #24103f; border: 3px solid var(--ink); display: grid; place-items: center; }
+.ft .fi { display: grid; place-items: center; height: 100%; } .ft canvas { max-height: 82px; max-width: 130px; width: auto; height: auto; }
+.ft:hover { background: #3a1c5e; } .ft.on { border-color: var(--gold); background: #4a2470; } .ft.rej { opacity: .5; }
+.ft .fm { position: absolute; right: 4px; bottom: 2px; font-style: normal; color: var(--gold); font-size: 14px; text-shadow: 2px 2px 0 var(--ink); }
+.stockrow .swatch { width: 40px; height: 40px; flex: none; border: 3px solid var(--ink); box-shadow: 0 3px 0 var(--ink); }

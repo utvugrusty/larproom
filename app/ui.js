@@ -201,56 +201,80 @@ async function scanUrls(dir, n) {
   for (let i = 1; i <= n; i++) { try { out.push(URL.createObjectURL(new Blob([await api.readFile(`${dir}${SEP}.scans${SEP}${String(i).padStart(4, '0')}.jpg`)], { type: 'image/jpeg' }))); } catch { break; } }
   return out;
 }
+// ---------- HOME: two doors
 function Home() {
-  let rolls = [];
-  const sideOf = (roll) => (roll.mode === 'larp' ? 'Darkroom' : roll.mode === 'grain' ? 'Edit' : 'Pick a side');
   return {
     title: [],
     mount(root) {
-      const recent = h('div.recent', {}, h('div.empty', {}, 'Loading rolls…'));
-      const start = h('button.newroll', { nav: true, class: 'newroll want', onclick: () => go(Importer()) },
-        h('span.plus', {}, '+'), h('span.tx', {}, h('b', {}, 'Start a new roll'), h('span', {}, 'Bring in photos from a card, a folder or a few files')));
-      root.append(h('div.home2', {}, start, h('h3', {}, 'Your rolls'), recent,
+      const door = (cls, kick, title, blurb, fn) => h(`button.hdoor.${cls}`, { nav: true, onclick: fn }, h('div.kick', {}, kick), h('h2', {}, title), h('p', {}, blurb), h('div.dstat', {}, ' '));
+      const dLib = door('edit', 'Edit', 'Library', 'Albums of your photos. Import into a new album or one you already have, then edit every photo in any film.', () => go(Library()));
+      const dDark = door('dark', 'Develop blind', 'Darkroom', 'Load a roll, pick a film, develop it on one strip, then keep or cut and print a contact sheet.', () => go(DarkroomHome()));
+      dLib.classList.add('want');
+      root.append(h('div.home2.doors', {}, h('div.hdoors', {}, dLib, dDark),
         h('div.row3', {},
           h('button.btn.small', { nav: true, onclick: () => openOverlay(SettingsSheet()) }, 'Settings'),
           h('button.btn.small', { nav: true, onclick: () => openOverlay(UpdateSheet()) }, 'Updates'),
           h('button.btn.small', { nav: true, onclick: () => openOverlay(CreditsSheet()) }, 'Credits'))));
       if (SETTINGS.updateWaiting) setTimeout(() => markUpdate(SETTINGS.updateWaiting), 0);
       api.rolls().then((r) => {
+        const al = r.filter((x) => x.roll.mode !== 'larp'), rl = r.filter((x) => x.roll.mode === 'larp');
+        const photos = al.reduce((n, x) => n + (x.roll.frames || []).length, 0);
+        dLib.querySelector('.dstat').textContent = al.length ? `${al.length} album${al.length === 1 ? '' : 's'} · ${photos} photo${photos === 1 ? '' : 's'}` : 'No albums yet';
+        dDark.querySelector('.dstat').textContent = rl.length ? `${rl.length} roll${rl.length === 1 ? '' : 's'}` : 'No rolls yet';
+      });
+    },
+    hints: () => [['dpad', 'Move', null], ['a', 'Open'], '|', ['menu', 'Menu', 'menu']],
+    actions(a) {
+      if (a === 'menu') { openOverlay(Menu('Larproom', [['Import photos into the Library', () => go(Importer({ side: 'album' }))], ['Start a darkroom roll', () => go(Importer({ side: 'larp' }))], ['Open the Rolls folder', () => api.open(INFO.rolls)], ['Quit', () => api.quit()]])); return; }
+      return false;
+    },
+  };
+}
+function DarkroomHome() {
+  let rolls = [];
+  return {
+    title: ['Darkroom'],
+    mount(root) {
+      const recent = h('div.recent', {}, h('div.empty', {}, 'Loading rolls…'));
+      const start = h('button.newroll', { nav: true, class: 'newroll want', onclick: () => go(Importer({ side: 'larp' })) },
+        h('span.plus', {}, '+'), h('span.tx', {}, h('b', {}, 'Start a new roll'), h('span', {}, 'Bring in photos from a card, a folder or a few files')));
+      root.append(h('div.home2', {}, start, h('h3', {}, 'Your rolls'), recent));
+      api.rolls().then((r0) => {
+        const r = r0.filter((x) => x.roll.mode === 'larp');
         rolls = r;
-        const items = (dir, roll) => [['Open', () => openRoll(dir, roll)], ['Show in folder', () => api.open(dir)], [`Delete ${roll.name}…`, () => deleteRoll(dir, roll, () => go(Home())), true]];
+        const items = (dir, roll) => [['Open', () => openRoll(dir, roll)], ['Show in folder', () => api.open(dir)], [`Delete ${roll.name}…`, () => deleteRoll(dir, roll, () => go(DarkroomHome())), true]];
         const thumbOf = (dir, roll) => {
           const t = h('span.rthumb');
           const st = byKey(roll.stock) || STOCKS[0];
-          if (roll.mode === 'larp' && !roll.developed) t.append(canImg(st, 'can-img tiny'));
-          else if (roll.mode === 'larp') { t.classList.add('sthumb'); scanUrls(dir, 3).then((u) => t.append(...u.map((src) => h('img', { src, alt: '' })))); }
-          else { t.classList.add('cover'); cover(dir, roll).then((src) => { if (src) t.append(h('img', { src, alt: '' })); else t.append(canImg(st, 'can-img tiny')); }); }
+          if (!roll.developed) t.append(canister3d.available() ? canister3d.spriteClone(st, -0.5) : canImg(st, 'can-img tiny'));
+          else { t.classList.add('sthumb'); scanUrls(dir, 3).then((u) => t.append(...u.map((src) => h('img', { src, alt: '' })))); }
           return t;
         };
         recent.replaceChildren(...(r.length ? r.slice(0, 40).map(({ dir, roll }, n) => h('div.rollwrap', { style: { animationDelay: `${Math.min(n, 8) * 35}ms` } }, h('button.rollrow', { nav: true, 'data-dir': dir, onclick: () => openRoll(dir, roll), oncontextmenu: (e) => popAt(items(dir, roll), e) },
           thumbOf(dir, roll),
-          h('span.n', {}, roll.name), h(`span.t${roll.mode === 'larp' ? '.larp' : ''}`, {}, sideOf(roll)),
-          h('span.m', {}, `${roll.mode === 'larp' && !roll.developed ? `${(roll.frames || []).length} exposures · not developed` : `${(roll.frames || []).length} frames${roll.mode === 'new' || !roll.stock ? '' : ' · ' + byKey(roll.stock).short}`}`)),
+          h('span.n', {}, roll.name), h('span.t.larp', {}, roll.developed ? 'Developed' : 'Not developed'),
+          h('span.m', {}, `${(roll.frames || []).length} exposure${(roll.frames || []).length === 1 ? '' : 's'}${roll.stock && byKey(roll.stock) ? ' · ' + byKey(roll.stock).name : ''}`)),
           h('button.more', { title: 'More', 'aria-label': `More for ${roll.name}`, onclick: (e) => popAt(items(dir, roll), e) }, '⋯'))) :
           [h('div.empty', {}, 'No rolls yet. Start one above.')]));
       });
     },
-    hints: () => [['dpad', 'Move', null], ['a', 'Open'], '|', ['menu', 'Menu', 'menu']],
+    hints: () => [['dpad', 'Move', null], ['a', 'Open'], ['b', 'Home'], '|', ['menu', 'Menu', 'menu']],
+    back: () => go(Home()),
     cmd(id) {
       if (id !== 'delete') return false;
       const dir = screenEl.querySelector('.rollrow.focus')?.dataset.dir, hit = dir && rolls.find((x) => x.dir === dir);
-      if (hit) deleteRoll(hit.dir, hit.roll, () => go(Home())); else toast('Highlight a roll first.');
+      if (hit) deleteRoll(hit.dir, hit.roll, () => go(DarkroomHome())); else toast('Highlight a roll first.');
     },
     actions(a) {
       if (a === 'del') { const dir = screenEl.querySelector('.rollrow.focus')?.dataset.dir; if (!dir) return false; return this.cmd('delete'); }
       if (a === 'menu') {
         const dir = screenEl.querySelector('.rollrow.focus')?.dataset.dir;
         const hit = dir && rolls.find((x) => x.dir === dir);
-        openOverlay(Menu('Larproom', [
-          ['Start a new roll', () => go(Importer())],
-          ...(hit ? [[`Open ${hit.roll.name}`, () => openRoll(hit.dir, hit.roll)], [`Delete ${hit.roll.name}…`, () => deleteRoll(hit.dir, hit.roll, () => go(Home()))]] : []),
+        openOverlay(Menu('Darkroom', [
+          ['Start a new roll', () => go(Importer({ side: 'larp' }))],
+          ...(hit ? [[`Open ${hit.roll.name}`, () => openRoll(hit.dir, hit.roll)], [`Delete ${hit.roll.name}…`, () => deleteRoll(hit.dir, hit.roll, () => go(DarkroomHome()))]] : []),
           ['Open the Rolls folder', () => api.open(INFO.rolls)],
-          ['Quit', () => api.quit()],
+          ['Home', () => go(Home())],
         ]));
         return;
       }
@@ -260,33 +284,161 @@ function Home() {
 }
 function openRoll(dir, roll) {
   if (roll.mode === 'larp') go(Darkroom(dir, roll));
-  else if (roll.mode === 'grain') go(GrainLab(dir, roll));
-  else go(Side(dir, roll));
+  else go(Library(dir));
 }
-// a roll is either an Edit roll or a Darkroom roll, and stays that way
-function Side(dir, roll) {
-  async function pick(mode) {
-    roll.mode = mode;
-    if (mode === 'grain') roll.stock = roll.stock || SETTINGS.lastStock || STOCKS[0].key;
-    await api.saveRoll(dir, roll);
-    openRoll(dir, roll);
+
+// ---------- LIBRARY: albums on the left, the photos in the one you're in, import into any of them
+const thumbCache = new Map();
+let thumbBusy = 0; const thumbWait = [];
+const THUMB = 360;
+const editKey = (dir, f, album) => `${dir}|${f.file}|${JSON.stringify([f.look, f.ev, f.adj, f.curve, f.hsl, f.rot, album && [album.stock, album.push, album.grain, album.halation, album.crop, album.border, album.date, album.wb, album.scan]])}`;
+function fitCanvas(src, turn = 0) {
+  const k = Math.min(1, THUMB / Math.max(src.width, src.height)), w = Math.round(src.width * k), hh = Math.round(src.height * k);
+  const sw = turn % 180 ? hh : w, sh = turn % 180 ? w : hh;
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.translate(sw / 2, sh / 2); g.rotate(turn * Math.PI / 180); g.drawImage(src, -w / 2, -hh / 2, w, hh);
+  return c;
+}
+function queued(job) {
+  return new Promise((resolve) => {
+    const run = async () => {
+      thumbBusy++;
+      try { resolve(await job()); } catch { resolve(null); }
+      thumbBusy--; const next = thumbWait.shift(); if (next) next();
+    };
+    if (thumbBusy < 2) run(); else thumbWait.push(run);
+  });
+}
+// the quick embedded-preview version, shown first
+function thumbRaw(dir, f) {
+  const key = `raw|${dir}|${f.file}|${f.rot || 0}`;
+  if (!thumbCache.has(key)) thumbCache.set(key, queued(async () => {
+    const { url, meta } = await lab.thumbnail(framePath(dir, f));
+    if (!url) return null;
+    const img = new Image(); img.src = url; await img.decode();
+    return fitCanvas(img, (({ 3: 180, 5: -90, 6: 90 }[meta.flip] || 0) + (f.rot || 0) + 360) % 360);
+  }));
+  return thumbCache.get(key);
+}
+// the photo as the editor shows it: this film, these edits
+function thumbFor(dir, f, album) {
+  if (!album) return thumbRaw(dir, f);
+  const key = editKey(dir, f, album);
+  if (!thumbCache.has(key)) {
+    if (thumbCache.size > 400) thumbCache.delete([...thumbCache.keys()].find((k) => !k.startsWith('raw|')));
+    thumbCache.set(key, queued(async () => {
+      const L = Object.assign({}, album, f.look || {}), st = byKey(L.stock) || byKey(SETTINGS.lastStock) || STOCKS[0];
+      const r = await lab.developPreview(framePath(dir, f), L, f, st);
+      const when = r.meta.timestamp && +r.meta.timestamp > 0 ? r.meta.timestamp : f.time;
+      return fitCanvas(render.finish(lab.toCanvas(r), f, 0, L, st, when));
+    }).then((c) => c || thumbRaw(dir, f)));
   }
-  const n = (roll.frames || []).length;
+  return thumbCache.get(key);
+}
+function Library(selDir) {
+  let albums = [], cur = null, curDir = selDir, sideEl, mainEl, lastIdx = {};
+  const isAlbum = (x) => x.roll.mode !== 'larp';
+  async function load() {
+    const all = (await api.rolls()).filter(isAlbum);
+    albums = all.sort((a, b) => String(a.roll.name).localeCompare(String(b.roll.name), undefined, { numeric: true }));
+    cur = albums.find((a) => a.dir === curDir) || albums[0] || null;
+    curDir = cur ? cur.dir : null;
+    paintSide(); paintMain();
+  }
+  const importHere = () => go(Importer({ side: 'album', into: cur }));
+  function albumMenu(a, e) {
+    popAt([
+      ['Open', () => { curDir = a.dir; cur = a; paintSide(); paintMain(); }],
+      ['Rename…', () => renameAlbum(a)],
+      ['Import photos into it…', () => go(Importer({ side: 'album', into: a }))],
+      ['Show in folder', () => api.open(a.dir)],
+      [`Delete ${a.roll.name}…`, () => deleteRoll(a.dir, a.roll, () => { if (curDir === a.dir) curDir = null; load(); }), true],
+    ], e);
+  }
+  function renameAlbum(a) {
+    openOverlay(NameSheet('Rename album', 'The folder on disk keeps its name; this is what you see in Larproom.', a.roll.name, async (name) => { a.roll.name = name; await api.saveRoll(a.dir, a.roll); load(); }));
+  }
+  function newAlbum() {
+    openOverlay(NameSheet('New album', 'An empty album. Import photos into it, or drop them in from a card.', 'Untitled album', async (name) => {
+      const { dir } = await api.newRoll({ mode: 'album', name, stock: SETTINGS.lastStock || STOCKS[0].key, push: 0, date: false, wb: 'shot', border: 'none', crop: 'orig', halation: 1, scan: 'neutral', frames: [] }, [], true);
+      curDir = dir; load();
+    }));
+  }
+  function paintSide() {
+    sideEl.replaceChildren(
+      h('div.lhead', {}, h('h3', {}, 'Albums'), h('button.btn.small', { nav: true, onclick: newAlbum }, '+ New')),
+      h('div.alist', {}, ...(albums.length ? albums.map((a) => h(`button.alb${a.dir === curDir ? '.on' : ''}`, { nav: true, 'data-dir': a.dir, onclick: () => { curDir = a.dir; cur = a; paintSide(); paintMain(); }, oncontextmenu: (e) => albumMenu(a, e) },
+        h('span.an', {}, a.roll.name), h('span.ac', {}, String((a.roll.frames || []).length)))) : [h('div.empty', {}, 'No albums yet.')])),
+      h('button.btn.go.import', { nav: true, onclick: importHere }, 'Import photos'));
+  }
+  function paintMain() {
+    if (!cur) {
+      mainEl.replaceChildren(h('div.lempty', {}, h('h2', {}, 'Your Library is empty'), h('p', {}, 'Bring in photos from a camera card or a folder. They get copied into an album here, and you can edit each one in any film.'),
+        h('button.btn.go', { nav: true, class: 'btn go want', onclick: importHere }, 'Import photos')));
+      return;
+    }
+    const frames = cur.roll.frames || [];
+    const grid = h('div.pgrid');
+    const open = (i) => { lastIdx[cur.dir] = i; go(GrainLab(cur.dir, cur.roll, i)); };
+    frames.forEach((f, i) => {
+      const img = h('span.pimg');
+      thumbRaw(cur.dir, f).then((c) => { if (c && !img.firstChild) img.replaceChildren(c); });
+      thumbFor(cur.dir, f, cur.roll).then((c) => { if (c) img.replaceChildren(c); });
+      const edited = f.look || f.adj || f.curve || f.hsl || f.ev;
+      const L = Object.assign({}, cur.roll, f.look || {}), s = byKey(L.stock);
+      grid.append(h(`button.pcell${f.mark === 'fav' ? '.pick' : f.mark === 'skip' ? '.rej' : ''}`, { nav: true, 'data-i': i,
+        onclick: () => open(i),
+        oncontextmenu: (e) => popAt([['Open in the editor', () => open(i)], [f.mark === 'fav' ? 'Remove the pick' : 'Pick', () => { f.mark = f.mark === 'fav' ? null : 'fav'; api.saveRoll(cur.dir, cur.roll); paintMain(); }], [f.mark === 'skip' ? 'Remove the reject' : 'Reject', () => { f.mark = f.mark === 'skip' ? null : 'skip'; api.saveRoll(cur.dir, cur.roll); paintMain(); }], ['Remove from the album…', () => removePhoto(i), true]], e) },
+        img, h('span.pn', {}, f.name.replace(/\.[^.]+$/, '')),
+        h('span.pb', {}, f.mark === 'fav' ? '★' : f.mark === 'skip' ? '✕' : '', edited && s ? h('em', {}, s.short) : null)));
+    });
+    mainEl.replaceChildren(
+      h('div.mhead', {}, h('div', {}, h('h2', {}, cur.roll.name), h('span.mc', {}, `${frames.length} photo${frames.length === 1 ? '' : 's'}`)),
+        h('div.mbtns', {}, h('button.btn.small', { nav: true, onclick: importHere }, 'Import here'), ...(frames.length ? [h('button.btn.small.primary', { nav: true, onclick: () => open(Math.min(lastIdx[cur.dir] || 0, frames.length - 1)) }, 'Open editor')] : []))),
+      frames.length ? grid : h('div.lempty', {}, h('h2', {}, 'This album is empty'), h('p', {}, 'Import photos into it.'), h('button.btn.go', { nav: true, onclick: importHere }, 'Import photos')));
+  }
+  function removePhoto(i) {
+    const f = cur.roll.frames[i];
+    openOverlay(Confirm(`Remove ${f.name}?`, 'It leaves the album. The file stays in the album’s folder on disk, so nothing is lost.', 'Remove', async () => { cur.roll.frames.splice(i, 1); await api.saveRoll(cur.dir, cur.roll); paintMain(); }));
+  }
   return {
-    title: ['New roll', roll.name],
+    title: ['Library'],
     mount(root) {
-      root.append(h('div.pageform.sides', {}, h('h1', {}, `${roll.name} is in`), h('p.sub', {}, `${n} photo${n === 1 ? '' : 's'}. How do you want to work on ${n === 1 ? 'it' : 'them'}? A roll stays on the side you pick.`),
-        h('div.sidecards', {},
-          h('button.sidecard.edit', { nav: true, class: 'sidecard edit want', onclick: () => pick('grain') }, h('div.kick', {}, 'See every frame as you go'), h('h2', {}, 'Edit'), h('p', {}, 'A photo editor built around film. Try a stock on every frame, fine-tune with sliders and export.')),
-          h('button.sidecard.dark', { nav: true, onclick: () => pick('larp') }, h('div.kick', {}, 'No peeking until it’s developed'), h('h2', {}, 'Darkroom'), h('p', {}, 'Develop the roll blind on one strip of film. Pick a stock, push or pull, develop, then cull and print.')))));
+      sideEl = h('div.lside'); mainEl = h('div.lmain');
+      root.append(h('div.library', {}, sideEl, mainEl));
+      load().then(() => { const w = root.querySelector('.pcell, .btn.want'); if (w) setFocus(w); });
     },
-    hints: () => [['dpad', 'Move', null], ['a', 'Choose'], ['b', 'Home']],
+    hints: () => [['dpad', 'Move', null], ['a', 'Open'], ['menu', 'Menu'], ['b', 'Home']],
     back: () => go(Home()),
+    actions(a) {
+      if (a === 'menu') {
+        openOverlay(Menu(cur ? cur.roll.name : 'Library', [
+          ['Import photos…', importHere], ['New album…', newAlbum],
+          ...(cur ? [['Rename album…', () => renameAlbum(cur)], ['Show album in folder', () => api.open(cur.dir)], [`Delete ${cur.roll.name}…`, () => deleteRoll(cur.dir, cur.roll, () => { curDir = null; load(); })]] : []),
+          ['Settings', () => openOverlay(SettingsSheet())], ['Home', () => go(Home())],
+        ]));
+        return;
+      }
+      return false;
+    },
   };
+}
+// where do these photos go: an album already there, or a new one
+function askAlbum(pre) {
+  return new Promise(async (resolve) => {
+    const all = (await api.rolls()).filter((x) => x.roll.mode !== 'larp').sort((a, b) => String(a.roll.name).localeCompare(String(b.roll.name), undefined, { numeric: true }));
+    if (pre) { resolve({ dir: pre.dir, roll: pre.roll }); return; }
+    const choose = (k) => {
+      if (k === '__new') { setTimeout(() => openOverlay(NameSheet('New album', 'The photos will be copied into it.', `Album ${all.length + 1}`, (name) => resolve({ name }))), 30); return; }
+      const a = all.find((x) => x.dir === k); resolve(a ? { dir: a.dir, roll: a.roll } : null);
+    };
+    openOverlay(Picker('Import into…', [['__new', 'A new album…', 'Name it and start fresh'], ...all.map((a) => [a.dir, a.roll.name, `${(a.roll.frames || []).length} photos`])], '__new', choose, null));
+  });
 }
 
 // ---------- IMPORT: from a card by the day, or a folder or some photos; then pick a side
-function Importer() {
+function Importer(opts = {}) {
+  const side = opts.side === 'album' ? 'album' : 'larp', into = opts.into || null;
   let cards = null, picked = new Set();
   const days = [];      // { key, label, files, fresh }
   let body;
@@ -335,12 +487,27 @@ function Importer() {
     return { mode: 'new', stock: SETTINGS.lastStock || STOCKS[0].key, push: 0, date: false, wb: 'shot', border: 'none', crop: 'orig', halation: 1, scan: 'neutral' };
   }
   async function make(files, copy) {
+    if (side === 'album') {
+      const target = await askAlbum(into);
+      if (!target) return;
+      const prog = openOverlay(Progress('Copying into the album', `${files.length} files`));
+      const off = api.onProgress((p) => prog.set(p.done / p.of, `${p.done} of ${p.of}`));
+      try {
+        const res = target.dir ? await api.addPhotos(target.dir, files)
+          : await api.newRoll({ mode: 'album', name: target.name, stock: SETTINGS.lastStock || STOCKS[0].key, push: 0, date: false, wb: 'shot', border: 'none', crop: 'orig', halation: 1, scan: 'neutral' }, files, true);
+        off(); closeOverlay();
+        const n = res.added ?? files.length;
+        toast(`${n} photo${n === 1 ? '' : 's'} in ${res.roll.name}.`, 2600);
+        go(Library(res.dir));
+      } catch (e) { off(); closeOverlay(); toast('Import failed: ' + e.message, 5000); }
+      return;
+    }
     const prog = openOverlay(Progress(copy ? 'Copying from the card' : 'Making the roll', `${files.length} files`));
     const off = api.onProgress((p) => prog.set(p.done / p.of, `${p.done} of ${p.of}`));
     try {
-      const { dir, roll } = await api.newRoll(meta(), files, copy);
+      const { dir, roll } = await api.newRoll({ ...meta(), mode: 'larp', stock: SETTINGS.larpStock || SETTINGS.lastStock || STOCKS[0].key }, files, copy);
       off(); closeOverlay();
-      go(Side(dir, roll));
+      go(Darkroom(dir, roll));
     } catch (e) { off(); closeOverlay(); toast('Import failed: ' + e.message, 5000); }
   }
   function importCard() {
@@ -350,10 +517,10 @@ function Importer() {
     const r = await api.pickFolder();
     if (!r) return;
     if (!r.files.length) { toast('No RAW photos in that pick.'); return; }
-    make(r.files, false);
+    make(r.files, side === 'album');
   }
   return {
-    title: ['New roll', 'Bring in photos'],
+    title: side === 'album' ? ['Library', 'Import'] : ['Darkroom', 'New roll'],
     mount(root) {
       body = h('div');
       root.append(h('div.pageform', {}, h('h1', {}, 'Bring in photos'),
@@ -363,7 +530,7 @@ function Importer() {
     },
     hints: () => [['dpad', 'Move', null], ['a', 'Choose'], ['b', 'Back'], '|', ['view', 'Folder or photos', 'view']],
     actions(a) { if (a === 'view') { importFolder(); return; } return false; },
-    back: () => go(Home()),
+    back: () => (side === 'album' ? go(Library(into && into.dir)) : go(DarkroomHome())),
   };
 }
 function Progress(title, sub) {
@@ -430,15 +597,25 @@ function RollProgress(kind, sub, stock) {
 }
 
 // ---------- GRAIN LAB
-function GrainLab(dir, roll) {
-  const frames = roll.frames || [];
-  roll.mode = 'grain';
-  let idx = 0, zoom = 1, pan = { x: 0, y: 0 }, peek = false, compare = false, split = 0.5, setting = 0;
-  let canvas, ghost, badge, busy, strip, panel, histEl, tbBtns = {}, stockIdx = Math.max(0, STOCKS.findIndex((s) => s.key === roll.stock));
+function GrainLab(dir, album, startAt = 0) {
+  const frames = album.frames || (album.frames = []);
+  // every photo carries its own film and look; the album's settings are only the starting point.
+  // `roll` reads the current photo's look, falling back to the album, and writes to the photo.
+  let idx = clamp(startAt, 0, Math.max(0, frames.length - 1));
+  const lk = () => (frames[idx].look ||= {});
+  const lf = (f) => Object.assign({}, album, f.look || {});
+  const roll = new Proxy({}, {
+    get: (_, k) => { const f = frames[idx]; return f && f.look && k in f.look ? f.look[k] : album[k]; },
+    set: (_, k, v) => { if (frames[idx]) lk()[k] = v; return true; },
+    has: (_, k) => k in album,
+  });
+  let zoom = 1, pan = { x: 0, y: 0 }, peek = false, compare = false, split = 0.5, setting = 0;
+  let canvas, ghost, badge, busy, strip, panel, histEl, tbBtns = {};
   let shown = null, original = null, rendering = false, again = false, saveT, fade = false, onKey, clip = null;
   const thumbs = new Map();
-  const stock = () => STOCKS[stockIdx];
-  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => api.saveRoll(dir, roll), 400); };
+  const stock = () => byKey(roll.stock) || byKey(SETTINGS.lastStock) || STOCKS[0];
+  const stockIdx = () => Math.max(0, STOCKS.findIndex((s) => s.key === stock().key));
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => api.saveRoll(dir, album), 400); };
   const F = () => frames[idx];
   const sv = (tag, attrs = {}) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
@@ -475,7 +652,7 @@ function GrainLab(dir, roll) {
   const syncers = [];
 
   // ---- undo and redo: a snapshot of what can change, taken before each change
-  const FKEYS = ['ev', 'adj', 'curve', 'hsl', 'rot', 'mark'], RKEYS = ['push', 'grain', 'halation', 'crop', 'border', 'date', 'wb', 'scan', 'stock'];
+  const FKEYS = ['ev', 'adj', 'curve', 'hsl', 'rot', 'mark', 'look'], RKEYS = [];
   const snap = () => JSON.stringify({ i: idx, f: Object.fromEntries(FKEYS.map((k) => [k, F()?.[k]])), r: Object.fromEntries(RKEYS.map((k) => [k, roll[k]])) });
   const undo = [], redo = [];
   function gesture() { const s = snap(); if (undo[undo.length - 1] !== s) { undo.push(s); if (undo.length > 120) undo.shift(); } redo.length = 0; paintTb(); }
@@ -483,7 +660,6 @@ function GrainLab(dir, roll) {
     const o = JSON.parse(s), f = frames[o.i];
     FKEYS.forEach((k) => { if (o.f[k] === undefined) delete f[k]; else f[k] = o.f[k]; });
     RKEYS.forEach((k) => { if (o.r[k] === undefined) delete roll[k]; else roll[k] = o.r[k]; });
-    const si = STOCKS.findIndex((x) => x.key === roll.stock); if (si >= 0) stockIdx = si;
     idx = o.i; zoom = 1; pan = { x: 0, y: 0 }; original = null;
     markCur(); refreshThumb(); refreshAll(); save(); draw();
   }
@@ -593,12 +769,12 @@ function GrainLab(dir, roll) {
       src = new OffscreenCanvas(sw, sh);
       const g = src.getContext('2d'); g.translate(sw / 2, sh / 2); g.rotate(turn * Math.PI / 180); g.drawImage(t.img, -w / 2, -hh / 2, w, hh);
     }
-    const c = render.stripFrame(src, j, stock(), { push: roll.push, hole: true, marks: { [j]: { rating: 0, keep: f.mark === 'fav', cut: f.mark === 'skip' } } });
+    const L = lf(f), c = render.stripFrame(src, j, byKey(L.stock) || stock(), { push: L.push, hole: true, marks: { [j]: { rating: 0, keep: f.mark === 'fav', cut: f.mark === 'skip' } } });
     const cv = h('canvas', { width: c.width, height: c.height }); cv.getContext('2d').drawImage(c, 0, 0); return cv;
   }
   const blankCell = (kind) => { const c = render.stripFrame(new OffscreenCanvas(520, 347), 0, stock(), { hole: true, blank: true, tail: kind === 'tail' }); const cv = h('canvas', { width: c.width, height: c.height }); cv.getContext('2d').drawImage(c, 0, 0); return cv; };
   let reT;
-  const refreshThumb = () => { clearTimeout(reT); reT = setTimeout(() => { if (st) st.each((i) => st.redraw(i)); }, 120); };
+  const refreshThumb = () => { clearTimeout(reT); reT = setTimeout(() => { if (st) st.redraw(idx); }, 120); };
   let st = null;
   function markCur() { if (st && st.index !== idx) st.to(idx); }
 
@@ -681,7 +857,7 @@ function GrainLab(dir, roll) {
   }
   function stockCard() {
     const box = h('div.stockrow');
-    const paintS = () => { const s = stock(); box.replaceChildren(canister3d.available() ? canister3d.spriteClone(s, -0.5) : canImg(s, 'can-img incard'), h('div.sinfo2', {}, h('div.b', {}, s.brand), h('div.n', {}, s.name), h('div.d', {}, `ISO ${s.iso} · ${s.process}`)), h('button.btn.small', { onclick: () => openFridge() }, 'Change')); };
+    const paintS = () => { const s = stock(); box.replaceChildren(h('span.swatch', { style: { background: lookOf(s).colour } }), h('div.sinfo2', {}, h('div.b', {}, s.brand), h('div.n', {}, s.name), h('div.d', {}, `ISO ${s.iso} · ${s.process}`)), h('button.btn.small', { onclick: () => openFridge() }, 'Change')); };
     paintS(); syncers.push(paintS); return box;
   }
   function slider(d) {
@@ -768,8 +944,7 @@ function GrainLab(dir, roll) {
   }
   function toStock(i) {
     gesture();
-    stockIdx = (i + STOCKS.length) % STOCKS.length;
-    roll.stock = stock().key; SETTINGS.lastStock = roll.stock; saveSettings();
+    roll.stock = STOCKS[(i + STOCKS.length) % STOCKS.length].key; SETTINGS.lastStock = roll.stock; saveSettings();
     input.rumble(0.18, 0, 25);
     save(); refreshAll(); fade = true; draw(); refreshThumb();
   }
@@ -796,12 +971,12 @@ function GrainLab(dir, roll) {
     let sum;
     const todoOf = () => (o.scope === 'photo' ? [[F(), idx]] : frames.map((f, i) => [f, i]).filter(([f]) => f.mark !== 'skip'));
     const seg = (list, cur, set) => h('div.segs', {}, ...list.map(([v, t]) => h(`button.seg${v === cur ? '.on' : ''}`, { nav: true, onclick: (e) => { set(v); e.currentTarget.parentNode.querySelectorAll('.seg').forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on'); upd(); } }, t)));
-    const upd = () => { sum.textContent = `${todoOf().length} photo${todoOf().length === 1 ? '' : 's'} on ${stock().brand} ${stock().name}${roll.push ? ', ' + fmtPush(roll.push).toLowerCase() : ''}, into ${roll.name}/Developed.${o.scope === 'roll' ? ' Photos marked as rejects stay out.' : ''}`; };
+    const upd = () => { const n = todoOf().length; sum.textContent = `${n} photo${n === 1 ? '' : 's'}, each in its own film, into ${album.name}/Developed.${o.scope === 'roll' ? ' Photos marked as rejects stay out.' : ''}`; };
     return openOverlay({
       mount(el) {
         sum = h('p.sub');
         el.append(h('div.sheet.printset', {}, h('h2', {}, 'Export'),
-          h('div.plabel', {}, 'What'), seg([['photo', 'This photo'], ['roll', 'The whole roll']], o.scope, (v) => { o.scope = v; }),
+          h('div.plabel', {}, 'What'), seg([['photo', 'This photo'], ['roll', 'The whole album']], o.scope, (v) => { o.scope = v; }),
           h('div.plabel', {}, 'Size'), seg([['full', 'Full size'], ['web', 'Web, 2048 px'], ['small', 'Social, 1080 px']], o.size, (v) => { o.size = v; }),
           h('div.plabel', {}, 'JPEG quality'), seg([[80, '80'], [90, '90'], [92, '92'], [100, 'Max']], o.q, (v) => { o.q = v; }),
           sum, h('div.prow.btns', {}, h('button.btn.go', { nav: true, class: 'btn go want', onclick: () => { SETTINGS.size = o.size; SETTINGS.quality = o.q; saveSettings(); closeOverlay(); runExport(todoOf()); } }, 'Export'), h('button.btn.ghost', { nav: true, onclick: () => closeOverlay() }, 'Cancel'))));
@@ -816,11 +991,12 @@ function GrainLab(dir, roll) {
     const out = `${dir}${SEP}Developed`;
     let n = 0;
     try {
-      const st = stock(), t0 = performance.now();
+      const t0 = performance.now();
       await lab.runLanes(todo, async ([f, i], lane) => {
-        const r = await lab.developFull(framePath(dir, f), roll, f, st, {}, lane);
+        const L = lf(f), st = byKey(L.stock) || stock();
+        const r = await lab.developFull(framePath(dir, f), L, f, st, {}, lane);
         const when = r.meta.timestamp && +r.meta.timestamp > 0 ? r.meta.timestamp : f.time;
-        let c = render.finish(lab.toCanvas(r), f, i, roll, st, when);
+        let c = render.finish(lab.toCanvas(r), f, i, L, st, when);
         c = sized(c);
         const base = f.name.replace(/\.[^.]+$/, '');
         await api.writeFile(`${out}${SEP}${base} ${st.short}.jpg`, await render.jpeg(c, (SETTINGS.quality || 92) / 100));
@@ -828,12 +1004,12 @@ function GrainLab(dir, roll) {
         prog.set(n / todo.length, `${n} of ${todo.length}${eta(t0, n, todo.length)}`);
       });
       closeOverlay();
-      openOverlay(Confirm('Exported', `${n} photo${n === 1 ? '' : 's'} in ${roll.name}/Developed.`, 'Show the folder', () => api.open(out), 'Done'));
+      openOverlay(Confirm('Exported', `${n} photo${n === 1 ? '' : 's'} in ${album.name}/Developed.`, 'Show the folder', () => api.open(out), 'Done'));
     } catch (e) { closeOverlay(); toast('Export stopped: ' + e.message, 6000); }
   }
 
   return {
-    title: ['Edit', roll.name],
+    title: ['Library', album.name],
     mount(root) {
       canvas = h('canvas'); ghost = h('canvas.ghost'); badge = h('div.badge'); busy = h('div.busy');
       const view = h('div.view', {}, canvas, ghost, badge, busy);
@@ -854,9 +1030,22 @@ function GrainLab(dir, roll) {
         tb('compare', 'Before / After', toggleCompare, 'Drag the line to compare (\\)'), tb('zoom', 'Fit', toggleZoom, 'Zoom (F)'), h('i.sep'),
         tb('pick', '★ Pick', () => mark('fav'), 'Pick (P)'), tb('rej', '✕ Reject', () => mark('skip'), 'Reject: stays out of the roll export (X)'),
         h('span.sp'), h('button.btn.small.primary', { onclick: () => exportDialog() }, 'Export…'));
-      st = createStrip({ n: frames.length, leader: 2, tail: true, start: 0, stage: 'band', cell: (i) => cell(i), blank: (k) => blankCell(k),
-        onIndex: (i) => { if (i !== idx) toFrame(i, true); }, onTap: (i) => { st.to(i); } });
-      strip = h('div.filmstrip.sband', {}, st.el); panel = h('div.panel');
+      const tiles = frames.map((f, i) => {
+        const t = h('button.ft', { onclick: () => toFrame(i) }, h('span.fi'), h('i.fm'));
+        thumbFor(dir, f, album).then((c) => { if (c) t.querySelector('.fi').replaceChildren(c); });
+        return t;
+      });
+      const paintTile = (i) => { const f = frames[i], t = tiles[i]; if (!t) return; t.classList.toggle('pick', f.mark === 'fav'); t.classList.toggle('rej', f.mark === 'skip'); t.querySelector('.fm').textContent = f.mark === 'fav' ? '★' : f.mark === 'skip' ? '✕' : ''; };
+      st = {
+        el: h('div.fstrip', {}, ...tiles),
+        get index() { return idx; },
+        to(i) { tiles.forEach((t, k) => t.classList.toggle('on', k === i)); if (tiles[i]) tiles[i].scrollIntoView({ inline: 'center', block: 'nearest' }); },
+        each(fn) { frames.forEach((_, i) => fn(i)); },
+        redraw(i) { paintTile(i); const f = frames[i]; thumbFor(dir, f, album).then((c) => { if (c && tiles[i]) tiles[i].querySelector('.fi').replaceChildren(c); }); },
+        destroy() {},
+      };
+      frames.forEach((_, i) => paintTile(i)); st.to(idx);
+      strip = h('div.fstrip-wrap', {}, st.el); panel = h('div.panel');
       root.append(h('div.lab', {}, h('div.left', {}, bar, view, strip), panel));
       buildPanel();
       new ResizeObserver(() => { if (shown) paint(shown); }).observe(view);
@@ -880,7 +1069,7 @@ function GrainLab(dir, roll) {
     leave() {
       removeEventListener('keydown', onKey);
       if (st) st.destroy();
-      clearTimeout(saveT); api.saveRoll(dir, roll);
+      clearTimeout(saveT); api.saveRoll(dir, album);
       if (shown) {                                              // a small print of where you left off, for the home screen
         const k = Math.min(1, 640 / Math.max(shown.width, shown.height));
         const c = new OffscreenCanvas(Math.round(shown.width * k), Math.round(shown.height * k));
@@ -894,11 +1083,11 @@ function GrainLab(dir, roll) {
       if (id === 'redo') return doRedo();
       if (id === 'copy-settings') return copySettings();
       if (id === 'paste-settings') return pasteSettings();
-      if (id === 'delete') return deleteRoll(dir, roll, () => { clearTimeout(saveT); current.leave = null; go(Home()); });
+      if (id === 'delete') return deleteRoll(dir, album, () => { clearTimeout(saveT); current.leave = null; go(Library()); });
       if (id === 'fridge') return openFridge();
       return false;
     },
-    hints: () => [['leftright', 'Photo', null], ['updown', 'Setting', null], ['trig', 'Adjust', null], ['bumpers', 'Film', null], ['y', 'Wheel'], ['x', 'Original'], '|', ['view', 'Roll'], ['menu', 'Menu']],
+    hints: () => [['leftright', 'Photo', null], ['updown', 'Setting', null], ['trig', 'Adjust', null], ['bumpers', 'Film', null], ['y', 'Wheel'], ['x', 'Original'], '|', ['view', 'Grid'], ['menu', 'Menu']],
     actions(a, v) {
       if (a === 'left') return toFrame(idx - 1);
       if (a === 'right') return toFrame(idx + 1);
@@ -907,8 +1096,8 @@ function GrainLab(dir, roll) {
         if (nx) { select(nx); nx.row.scrollIntoView({ block: 'nearest' }); }
         return;
       }
-      if (a === 'lb') return toStock(stockIdx - 1);
-      if (a === 'rb') return toStock(stockIdx + 1);
+      if (a === 'lb') return toStock(stockIdx() - 1);
+      if (a === 'rb') return toStock(stockIdx() + 1);
       if (a === 'adjust') {
         const d = ALLS[setting];
         if (!d || !frames.length) return;
@@ -932,12 +1121,12 @@ function GrainLab(dir, roll) {
           ['Reset this photo', resetPhoto],
           ['Keyboard shortcuts', () => openOverlay(ShortcutsSheet())],
           ['Settings', () => openOverlay(SettingsSheet())],
-          ['Home', () => go(Home())],
-          [`Delete ${roll.name}…`, () => deleteRoll(dir, roll, () => { clearTimeout(saveT); current.leave = null; go(Home()); })],
+          ['Back to the Library', () => go(Library(dir))],
+          [`Delete ${album.name}…`, () => deleteRoll(dir, album, () => { clearTimeout(saveT); current.leave = null; go(Library()); })],
         ]));
         return;
       }
-      if (a === 'b') return go(Home());
+      if (a === 'b') return go(Library(dir));
       if (a === 'a') return;
       return false;
     },
@@ -1198,6 +1387,7 @@ function SettingsSheet() {
         h('button.item', { nav: true, onclick: () => { SETTINGS.quality = (SETTINGS.quality || 92) === 92 ? 97 : 92; saveSettings(); paint(); } }, 'JPEG quality', h('span.r', {}, `${SETTINGS.quality || 92}%`)),
         h('button.item', { nav: true, onclick: () => { SETTINGS.sounds = !SETTINGS.sounds; saveSettings(); if (SETTINGS.sounds) sfx('click'); paint(); } }, 'Darkroom sounds', h('span.r', {}, SETTINGS.sounds ? 'On' : 'Off')),
         h('button.item', { nav: true, onclick: () => { SETTINGS.scan = { neutral: 'warm', warm: 'cool', cool: 'neutral' }[SETTINGS.scan || 'neutral']; saveSettings(); paint(); } }, 'Shoot blind scan style', h('span.r', {}, { neutral: 'Neutral', warm: 'Warm & soft', cool: 'Cool & crisp' }[SETTINGS.scan || 'neutral'])),
+        h('button.item', { nav: true, onclick: () => { SETTINGS.channel = SETTINGS.channel === 'beta' ? 'stable' : 'beta'; SETTINGS.lastUpdateCheck = null; SETTINGS.updateWaiting = null; saveSettings(); paint(); } }, 'Update channel', h('span.r', {}, SETTINGS.channel === 'beta' ? 'Beta (early features)' : 'Stable')),
         h('button.item', { nav: true, onclick: () => api.open(INFO.rolls) }, 'Open the Rolls folder', h('span.r', {}, '↗')),
         h('button.item', { nav: true, onclick: () => api.open(INFO.data) }, 'Open the data folder', h('span.r', {}, '↗'))));
     setFocus(root.querySelectorAll('[data-nav]')[Math.max(0, f)]);
@@ -1225,7 +1415,7 @@ function UpdateSheet() {
     mount(el) {
       root = h('div.sheet', {}, h('h2', {}, 'Updates'), h('p.sub', {}, `You have version ${INFO.version}. Looking for a newer one\u2026`));
       el.append(root);
-      api.checkUpdate().then((u) => {
+      api.checkUpdate(SETTINGS.channel || 'stable').then((u) => {
         if (!u.latest || !u.newer) return say('You\u2019re up to date', `Version ${u.current} is the latest.`, okBtn());
         const notes = u.notes ? h('div', { style: { whiteSpace: 'pre-wrap', color: 'var(--dim)', fontSize: '14px', maxHeight: '30vh', overflow: 'auto', margin: '0 0 14px' } }, u.notes.slice(0, 1500)) : null;
         if (u.canInstall) {
@@ -1249,7 +1439,7 @@ async function quietCheck() {
   const day = new Date().toDateString();
   if (SETTINGS.lastUpdateCheck === day) { if (SETTINGS.updateWaiting) markUpdate(SETTINGS.updateWaiting); return; }
   try {
-    const u = await api.checkUpdate();
+    const u = await api.checkUpdate(SETTINGS.channel || 'stable');
     SETTINGS.lastUpdateCheck = day;
     SETTINGS.updateWaiting = u.newer ? u.latest : null;
     saveSettings();
@@ -1367,7 +1557,12 @@ function Darkroom(dir, roll) {
   const decorateAll = () => st.each(decorate);
   const redrawAll = () => st.each((i) => st.redraw(i));
   let reT; const redrawSoon = () => { clearTimeout(reT); reT = setTimeout(redrawAll, 150); };
-  function paintCan() { canWrap.replaceChildren(canImg(s, 'can-img')); }
+  let hero3 = null;
+  function paintCan() {
+    if (canister3d.available()) {
+      if (!hero3) { hero3 = canister3d.hero(s, 96, 128); canWrap.replaceChildren(hero3.canvas); } else hero3.swap(s);
+    } else canWrap.replaceChildren(canImg(s, 'can-img'));
+  }
   const seg = (list, cur, set) => list.map(([, t], i) => h(`button.seg${i === cur ? '.on' : ''}`, { onclick: () => set(i) }, t));
   function paintFilm() {
     const n = frames.length;
@@ -1382,7 +1577,7 @@ function Darkroom(dir, roll) {
   function setStock(k) {
     if (running || roll.developed || k === roll.stock) return;
     roll.stock = k; s = byKey(k); SETTINGS.larpStock = k; saveSettings(); saveSoon();
-    paintCan(); replay(canWrap.firstChild, 'swap'); paintFilm(); redrawSoon(); input.rumble(0.18, 0, 25); sfx('click');
+    paintCan(); paintFilm(); redrawSoon(); input.rumble(0.18, 0, 25); sfx('click');
   }
   const stepStock = (d) => { const i = STOCKS.findIndex((x) => x.key === roll.stock); setStock(STOCKS[(i + d + STOCKS.length) % STOCKS.length].key); };
   function setPush(v) { v = clamp(v, -2, 3); if (running || roll.developed || v === roll.push) return; roll.push = v; saveSoon(); paintFilm(); redrawSoon(); sfx('click'); input.rumble(0.1, 0, 20); }
@@ -1561,7 +1756,7 @@ function Darkroom(dir, roll) {
       };
       addEventListener('keydown', onKey);
     },
-    closed() { removeEventListener('keydown', onKey); clearTimeout(reT); if (st) st.destroy(); clearTimeout(saveT); api.saveRoll(dir, roll); },
+    closed() { removeEventListener('keydown', onKey); clearTimeout(reT); if (hero3) hero3.stop(); if (st) st.destroy(); clearTimeout(saveT); api.saveRoll(dir, roll); },
     hints: () => {
       const id = stageName();
       if (id === 'film') return [['leftright', 'Along the strip', null], ['updown', 'Push / pull', null], ['bumpers', 'Film', null], ['x', 'Date stamp'], ['a', 'Develop'], ['menu', 'Menu'], ['b', 'Home']];
@@ -1589,12 +1784,12 @@ function Darkroom(dir, roll) {
         if (v === true) { if (id === 'film') toggleDate(); else if (id === 'cull') cutIt(); else if (id === 'export') { sheetI = (sheetI + 1) % SHEETS.length; sync(); sfx('click'); } }
         return true;
       }
-      if (a === 'b') { go(Home()); return true; }
+      if (a === 'b') { go(DarkroomHome()); return true; }
       if (a === 'menu') {
         openOverlay(Menu(roll.name, [
           ...(!roll.developed ? [['Choose a film…', openShelf], ['Develop the roll', develop]] : [['Cull the roll', () => setStage(2)], ['Export…', () => setStage(3)]]),
-          ['Home', () => go(Home())],
-          [`Delete ${roll.name}…`, () => deleteRoll(dir, roll, () => go(Home()))],
+          ['Home', () => go(DarkroomHome())],
+          [`Delete ${roll.name}…`, () => deleteRoll(dir, roll, () => go(DarkroomHome()))],
         ]));
         return true;
       }
@@ -1602,10 +1797,10 @@ function Darkroom(dir, roll) {
     },
     cmd(id) {
       if (id === 'export') { if (roll.developed) setStage(3); else toast('Develop the roll first.'); return; }
-      if (id === 'delete') return deleteRoll(dir, roll, () => go(Home()));
+      if (id === 'delete') return deleteRoll(dir, roll, () => go(DarkroomHome()));
       return false;
     },
-    back: () => { if (!running) go(Home()); },
+    back: () => { if (!running) go(DarkroomHome()); },
   };
 }
 
@@ -1619,8 +1814,8 @@ function menuCmd(id) {
     settings: () => { fresh(); openOverlay(SettingsSheet()); },
     controls: () => { fresh(); openOverlay(ControlsSheet()); },
     undo: () => {}, redo: () => {}, 'copy-settings': () => {}, 'paste-settings': () => {},
-    'new-edit': () => go(Importer()),
-    'new-blind': () => go(Importer()),
+    'new-edit': () => go(Importer({ side: 'album' })),
+    'new-blind': () => go(Importer({ side: 'larp' })),
     home: () => go(Home()),
     'rolls-folder': () => api.open(INFO.rolls),
     delete: () => route('del'),

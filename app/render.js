@@ -137,7 +137,7 @@ export function strip(frames, stock, cellH, opts = {}) {
       g.strokeStyle = 'rgba(240,226,196,0.55)'; g.lineWidth = Math.max(1, u * 0.12); g.setLineDash([u * 0.7, u * 0.5]);
       g.strokeRect(x0 + u * 0.5, top, cellW - u, cellH);
       g.setLineDash([]); g.fillStyle = 'rgba(240,226,196,0.6)'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = `700 ${(u * 2.6).toFixed(1)}px "Courier New", Courier, monospace`;
+      g.font = `${(u * 2.2).toFixed(1)}px "Pixel Head", monospace`;
       g.fillText('CUT', x0 + cellW / 2, top + cellH / 2);
       g.restore();
       return;
@@ -152,14 +152,13 @@ export function strip(frames, stock, cellH, opts = {}) {
     g.lineWidth = Math.max(1.2, u * 0.16);
     g.stroke(edge);
     g.restore();
-    if (mk && mk.keep) {                                       // a keeper: a little circled check in the corner of the frame
-      const r = u * 1.15, cx = x + w - r * 1.9, cy = y + h - r * 1.9;
+    if (mk && mk.keep) {                                       // a keeper: a square pixel checkbox in the corner of the frame
+      const c = Math.max(2, Math.round(u * 0.36)), s = c * 8, cx = Math.round(x + w - s - c * 2), cy = Math.round(y + h - s - c * 2);
       g.save();
-      g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = u * 0.5;
-      g.strokeStyle = '#ffb347'; g.lineWidth = Math.max(1.2, u * 0.2); g.lineCap = 'round'; g.lineJoin = 'round';
-      g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
-      g.lineWidth = Math.max(1.5, u * 0.26);
-      g.beginPath(); g.moveTo(cx - r * 0.45, cy + r * 0.02); g.lineTo(cx - r * 0.1, cy + r * 0.4); g.lineTo(cx + r * 0.5, cy - r * 0.38); g.stroke();
+      g.fillStyle = '#0d0618'; g.fillRect(cx - c, cy - c, s + c * 2, s + c * 2);
+      g.fillStyle = '#ffd166'; g.fillRect(cx, cy, s, s);
+      g.fillStyle = '#0d0618';
+      for (const [px, py] of [[1, 4], [2, 5], [3, 6], [4, 5], [5, 4], [6, 3]]) g.fillRect(cx + px * c, cy + py * c, c, c);
       g.restore();
     }
   });
@@ -168,10 +167,10 @@ export function strip(frames, stock, cellH, opts = {}) {
   const ty = e + hx + band / 2, by = H - e - hx - band / 2;
   const fs = Math.max(6, band * 0.62);
   g.save();
-  g.filter = `blur(${Math.max(0.3, u * 0.03).toFixed(2)}px)`;   // exposed onto the film, not printed on it: a little soft
+  g.filter = 'none';
   g.fillStyle = 'rgba(232,218,188,0.8)';
   g.textBaseline = 'middle';
-  g.font = `500 ${fs}px ui-monospace, Menlo, Consolas, monospace`;
+  g.font = `${(fs * 0.78).toFixed(1)}px "Pixel Head", monospace`;
   const label = String(stock.name || stock.short).toUpperCase();
   const step = Math.max(cellW * 0.9, g.measureText(label + '    ').width + cellW * 0.25);
   for (let x = gap + cellW * 0.08; x < W - g.measureText(label).width; x += step) g.fillText(label, x, ty);

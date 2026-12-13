@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   saveRoll: call('roll:save'),
   rollPath: call('roll:path'),
   newRoll: call('roll:new'),
+  addPhotos: call('roll:add'),
   deleteRoll: call('roll:delete'),
   open: call('open'),
   openExternal: call('openExternal'),

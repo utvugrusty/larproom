@@ -3,6 +3,7 @@ name: Build
 # Every push builds the apps and keeps them as downloads on the run's page for 30 days.
 # A push whose commit message has [release] in it also publishes a GitHub Release named after
 # the version in package.json (if that version isn't out yet). The app's Updates finds it there.
+# main = Stable releases. The beta branch = pre-releases (version like 1.2.0-beta.1) for the app's Beta channel.
 on:
   push:
     branches: ["**"]
@@ -69,5 +70,12 @@ jobs:
             echo "v$V is already out; bump the version in package.json to release again."
           else
             NOTES=$(git log -1 --format=%b | sed '/^Co-Authored-By/d;/^Claude-Session/d')
-            gh release create "v$V" out/* --target "$GITHUB_SHA" --title "Larproom $V" --notes "$NOTES"
+            # the beta branch publishes pre-releases (they never become "latest", so Stable users don't see them);
+            # main publishes the full release that Stable users get
+            if [ "$GITHUB_REF" = "refs/heads/beta" ]; then
+              case "$V" in *-*) ;; *) echo "Beta versions need a suffix, like 1.2.0-beta.1 (this is $V)."; exit 1 ;; esac
+              gh release create "v$V" out/* --target "$GITHUB_SHA" --title "Larproom $V (beta)" --notes "$NOTES" --prerelease
+            else
+              gh release create "v$V" out/* --target "$GITHUB_SHA" --title "Larproom $V" --notes "$NOTES" --latest
+            fi
           fi
