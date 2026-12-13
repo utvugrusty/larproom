@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 const call = (name) => (...a) => ipcRenderer.invoke(name, ...a);
 contextBridge.exposeInMainWorld('api', {
@@ -9,9 +9,6 @@ contextBridge.exposeInMainWorld('api', {
   writeFile: call('writeFile'),
   cards: call('cards'),
   pickFolder: call('pickFolder'),
-  resolve: call('resolve'),
-  pickImage: call('pickImage'),
-  pathFor: (f) => webUtils.getPathForFile(f),
   rolls: call('rolls'),
   saveRoll: call('roll:save'),
   rollPath: call('roll:path'),
