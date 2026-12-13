@@ -1,8 +1,8 @@
 {
   "name": "g5-darkroom",
-  "productName": "Larproom",
-  "version": "1.1.0",
-  "description": "Film simulation darkroom for RAW photos, built on M-Film's film stocks. Edit with film, or shoot blind.",
+  "productName": "Stockroom",
+  "version": "2.0.0-exp.1",
+  "description": "One photo on every film at once. Pick the look, save it as a recipe, run it on a whole shoot.",
   "author": "Willy.G5",
   "license": "GPL-2.0-only",
   "main": "main.js",
@@ -20,8 +20,8 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "app.larproom",
-    "productName": "Larproom",
+    "appId": "app.stockroom",
+    "productName": "Stockroom",
     "files": ["main.js", "preload.js", "app/**", "node_modules/libraw-wasm/dist/**", "package.json", "LICENSE", "CREDITS.md"],
     "asar": true,
     "mac": {
@@ -30,10 +30,10 @@
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "artifactName": "Larproom-${version}-mac.${ext}"
+      "artifactName": "Stockroom-${version}-mac.${ext}"
     },
-    "win": { "target": "portable", "artifactName": "Larproom-${version}-windows.${ext}" },
-    "portable": { "artifactName": "Larproom-${version}-windows-portable.exe" },
-    "linux": { "target": "AppImage", "category": "Graphics", "artifactName": "Larproom-${version}-linux.${ext}" }
+    "win": { "target": "portable", "artifactName": "Stockroom-${version}-windows.${ext}" },
+    "portable": { "artifactName": "Stockroom-${version}-windows-portable.exe" },
+    "linux": { "target": "AppImage", "category": "Graphics", "artifactName": "Stockroom-${version}-linux.${ext}" }
   }
 }

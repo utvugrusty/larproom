@@ -27,7 +27,7 @@ const decodeSettings = (half, daylight) => ({
   highlight: 0, userQual: half ? 0 : 3, halfSize: half, userFlip: -1,
 });
 
-function shrink(id, long) {
+export function shrink(id, long) {
   const sc = Math.max(1, Math.ceil(Math.max(id.width, id.height) / long));
   if (sc === 1) return { width: id.width, height: id.height, data: id.data };
   const w = Math.floor(id.width / sc), h = Math.floor(id.height / sc), src = id.data, W = id.width;
@@ -146,7 +146,7 @@ export async function developFull(file, roll, frame, stock, extra = {}, lane = 1
   return { ...r, meta };
 }
 
-function devOpts(roll, frame, stock, meta, extra) {
+export function devOpts(roll, frame, stock, meta, extra) {
   const fw = meta.flip >= 5 ? meta.height : meta.width, fh = meta.flip >= 5 ? meta.width : meta.height;
   return {
     ev: roll.mode === 'larp' ? 0 : frame.ev || 0,
@@ -221,4 +221,12 @@ export async function chipColours(stock) {
     return `rgb(${lut[p]},${lut[p + 1]},${lut[p + 2]})`;
   };
   return [at(0.45, 0.25, 0.16), at(0.18, 0.18, 0.18), at(0.1, 0.2, 0.42), at(0.07, 0.14, 0.04)];
+}
+
+// a small image through a film, on a worker of its own (the Wall develops dozens of these)
+export async function developSmall(img, meta, roll, frame, stock, extra = {}, lane = 1) {
+  const opts = devOpts(roll, frame, stock, meta, extra);
+  const r = await ask({ stock, opts, img: { ...img, data: img.data.slice() } }, null, Math.min(lane, workers.length - 1));
+  if (r.error) throw new Error(r.error);
+  return r;
 }
