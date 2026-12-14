@@ -1,7 +1,7 @@
 {
   "name": "g5-darkroom",
   "productName": "Larproom",
-  "version": "1.2.0-beta.1",
+  "version": "3.0.0-beta.1",
   "description": "Film simulation darkroom for RAW photos, built on M-Film's film stocks. Edit with film, or shoot blind.",
   "author": "Willy.G5",
   "license": "GPL-2.0-only",

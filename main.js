@@ -297,6 +297,18 @@ function installUpdate() {
 }
 
 // the menu bar: every shortcut has a place you can find it
+// every RAW photo in these files and folders, oldest first
+async function gather(paths) {
+  const seen = new Set(), files = [];
+  for (const p of paths) {
+    let st; try { st = await fsp.stat(p); } catch { continue; }
+    const found = st.isDirectory() ? await listRaw(p)
+      : RAW_EXT.has(path.extname(p).toLowerCase()) ? [{ path: p, name: path.basename(p), size: st.size, mtime: st.mtimeMs }] : [];
+    for (const f of found) if (!seen.has(f.path)) { seen.add(f.path); files.push(f); }
+  }
+  files.sort((x, y) => x.mtime - y.mtime || x.name.localeCompare(y.name));
+  return files;
+}
 function menuBar(win) {
   const send = (id) => () => win.webContents.send('menu', id);
   const mac = process.platform === 'darwin';
@@ -389,15 +401,14 @@ app.whenReady().then(() => {
     const r = await dialog.showOpenDialog(win, { properties: props, title: 'Pick a folder or photos',
       filters: props.includes('openDirectory') && props.length === 1 ? undefined : [{ name: 'RAW photos', extensions: [...RAW_EXT].map((x) => x.slice(1)) }, { name: 'All files', extensions: ['*'] }] });
     if (r.canceled || !r.filePaths.length) return null;
-    const seen = new Set(), files = [];
-    for (const p of r.filePaths) {
-      let st; try { st = await fsp.stat(p); } catch { continue; }
-      const found = st.isDirectory() ? await listRaw(p)
-        : RAW_EXT.has(path.extname(p).toLowerCase()) ? [{ path: p, name: path.basename(p), size: st.size, mtime: st.mtimeMs }] : [];
-      for (const f of found) if (!seen.has(f.path)) { seen.add(f.path); files.push(f); }
-    }
-    files.sort((a, b) => a.mtime - b.mtime || a.name.localeCompare(b.name));
-    return { folder: r.filePaths.length === 1 ? r.filePaths[0] : null, files };
+    return { folder: r.filePaths.length === 1 ? r.filePaths[0] : null, files: await gather(r.filePaths) };
+  });
+  // photos dropped on the window, or picked another way
+  ipcMain.handle('resolve', async (e, paths) => ({ files: await gather((paths || []).filter((p) => typeof p === 'string')) }));
+  ipcMain.handle('pickImage', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], title: 'Pick a photo with the look you want', filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'tif', 'tiff'] }] });
+    return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
   });
   ipcMain.handle('rolls', () => {
     const out = [];
