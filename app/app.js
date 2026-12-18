@@ -159,7 +159,7 @@ export const actions = {
     for (const q of ps) { const e = apply(cat.editOf(q), part); pushHistory(q, 'Sync settings', e); cat.setEdit(q, e); }
     refresh('edit'); toast(`Synced ${ps.length} photo${ps.length === 1 ? '' : 's'}.`);
   },
-  reset: (ps = selected()) => { for (const p of ps) { pushHistory(p, 'Reset', fresh()); cat.setEdit(p, fresh()); } refresh('edit'); },
+  reset: (ps = selected()) => { for (const p of ps) { pushHistory(p, 'Reset', cat.freshOf(p)); cat.setEdit(p, cat.freshOf(p)); } refresh('edit'); },
   virtualCopy: () => { const p = activePhoto(); if (!p) return; const q = cat.virtualCopy(p); computeList(); choose(q); toast('Virtual copy made. It shares the RAW file and has its own edit.'); },
   remove: async () => {
     const ps = selected(); if (!ps.length) return;
@@ -256,7 +256,7 @@ function shortcuts() {
     const paths = [...(e.dataTransfer ? e.dataTransfer.files : [])].map((f) => api.pathFor(f)).filter(Boolean);
     if (!paths.length) return;
     const r = await api.resolve(paths);
-    if (!r.files.length) return toast('No RAW photos in that.');
+    if (!r.files.length) return toast('No photos in that. Larproom takes RAW files, JPEG, PNG and WebP.');
     if (document.querySelector('.veil')) return;
     actions.import(r.files);
   });

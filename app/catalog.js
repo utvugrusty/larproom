@@ -1,7 +1,7 @@
 // The library: albums (folders of RAW files with an album.json-like roll.json), the photos in them,
 // their ratings, flags, labels and edits. Edits never touch the RAW files.
-import { complete, fresh, clone, DEFAULT } from './model.js';
-import { peek } from './raw.js';
+import { complete, fresh, clone, DEFAULT, IMAGE_BASE } from './model.js';
+import { peek, isImage } from './raw.js';
 
 export const C = { albums: [], photos: [], byKey: new Map(), info: null, settings: {}, stocks: [], sep: '/' };
 const listeners = new Set();
@@ -72,20 +72,23 @@ export function save(A, now = false) {
 export async function flush() { for (const [dir, t] of pending) { clearTimeout(t); const A = C.albums.find((a) => a.dir === dir); if (A) await api.saveRoll(A.dir, A.roll); } pending.clear(); }
 
 // edits are stored as just what differs from the defaults
-export function compact(e) {
+export const baseOf = (p) => (isImage(p.f.file) ? IMAGE_BASE : DEFAULT);
+export const freshOf = (p) => fresh(baseOf(p));
+export function compact(e, base = DEFAULT) {
   const o = {};
-  for (const k of Object.keys(DEFAULT)) if (JSON.stringify(e[k]) !== JSON.stringify(DEFAULT[k])) o[k] = clone(e[k]);
+  for (const k of Object.keys(base)) if (JSON.stringify(e[k]) !== JSON.stringify(base[k])) o[k] = clone(e[k]);
   return o;
 }
-export const editOf = (p) => complete(p.f.e);
-export function setEdit(p, e, quiet = false) { p.f.e = compact(e); p.f.edited = Date.now(); if (!quiet) thumbStale(p); save(p.A); }
+export const editOf = (p) => complete(p.f.e, baseOf(p));
+export const completeFor = (p, e) => complete(e, baseOf(p));
+export function setEdit(p, e, quiet = false) { p.f.e = compact(e, baseOf(p)); p.f.edited = Date.now(); if (!quiet) thumbStale(p); save(p.A); }
 export const isEdited = (p) => p.f.e && Object.keys(p.f.e).length > 0;
 
 // ---------- photo facts
 export const pathOf = (p) => (p.f.file.startsWith('RAW/') ? join(p.A.dir, 'RAW', p.f.file.slice(4)) : p.f.file);
 export const nameOf = (p) => p.f.name + (p.f.copyOf ? ` (${p.f.copyName || 'Copy'})` : '');
 export const timeOf = (p) => (p.f.meta && p.f.meta.time ? Date.parse(p.f.meta.time) : p.f.time || 0);
-export function setMeta(p, m) { if (!m) return; if (JSON.stringify(p.f.meta) !== JSON.stringify(m)) { p.f.meta = m; save(p.A); changed('meta'); } }
+export function setMeta(p, m0) { if (!m0) return; const { tone, gain, ...m } = m0; if (JSON.stringify(p.f.meta) !== JSON.stringify(m)) { p.f.meta = m; save(p.A); changed('meta'); } }
 export function setRating(ps, r) { for (const p of ps) { p.f.rating = r; save(p.A); } changed('meta'); }
 export function setFlag(ps, v) { for (const p of ps) { p.f.flag = v; save(p.A); } changed('meta'); }
 export function setLabel(ps, v) { for (const p of ps) { p.f.label = p.f.label === v ? null : v; save(p.A); } changed('meta'); }

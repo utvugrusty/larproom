@@ -6,7 +6,6 @@ import { V, onView, activePhoto, pushHistory, refresh, actions, groupPicker, ste
 import { Pipeline } from './gl/pipeline.js';
 import { decodeHalf, decodeFull, shrink } from './raw.js';
 import { clone, complete, fresh, geometry, toSrc, fromSrc, cropSize, oriented, constrain, ratioValue, RATIOS, wbFrom, newMaskAdj, MASK_ADJ, pick, apply, GROUPS, DEFAULT_GROUPS } from './model.js';
-import { scannerEV } from './engine/film.js';
 import { panels, getPath, setPath } from './dpanels.js';
 import { brushFor } from './brush.js';
 import { renderThumb, seedOf } from './background.js';
@@ -127,8 +126,11 @@ export function Develop() {
     try { d = await half(cat.pathOf(p)); } catch (err) { if (token === loadToken) toast(err.message, 6000); return; }
     if (token !== loadToken) return;
     dec = d; cat.setMeta(p, d.meta);
-    const old = src; src = P.setSource(Math.max(d.img.width, d.img.height) > P.max ? shrink(d.img, P.max) : d.img, { w: d.meta.width, h: d.meta.height });
+    const old = src; src = P.setSource(Math.max(d.img.width, d.img.height) > P.max ? shrink(d.img, P.max) : d.img, d.meta);
     if (old) P.freeSource(old);
+    // like Lightroom's "auto tone" preference: a RAW opened for the first time gets a starting point
+    // (not for a JPEG, and not for a DNG that brings its own look, like iPhone ProRAW: that already looks right)
+    if (C.settings.autoTone !== false && !d.meta.rendered && !d.meta.tone && !cat.isEdited(p) && !p.f.autoDone) { p.f.autoDone = true; autoTone(true); rebuild(); }
     paintInfo(); draw();
     const i = V.list.indexOf(p), nx = V.list[i + 1]; if (nx) setTimeout(() => { if (token === loadToken) half(cat.pathOf(nx)).catch(() => {}); }, 600);
     if (!cat.isEdited(p) || p.f.thumb !== cat.hashEdit(p)) { dirtyThumb = true; clearTimeout(thumbT); thumbT = setTimeout(saveThumb, 1500); }
@@ -148,7 +150,7 @@ export function Develop() {
       const d = await decodeFull(cat.pathOf(p));
       if (token !== loadToken) return;
       const img = Math.max(d.img.width, d.img.height) > P.max ? shrink(d.img, P.max) : d.img;
-      full = P.setSource(img, { w: d.meta.width, h: d.meta.height });
+      full = P.setSource(img, d.meta);
       draw();
     } catch (err) { toast('Couldn\u2019t load the full-size picture: ' + err.message, 5000); }
   }
@@ -180,15 +182,33 @@ export function Develop() {
   function undo() { const H = p && p.hist; if (!H || H.at <= 0) return; H.at--; jump(); }
   function redo() { const H = p && p.hist; if (!H || H.at >= H.steps.length - 1) return; H.at++; jump(); }
   function jump() { const H = p.hist; E = complete(clone(H.steps[H.at].e)); cat.setEdit(p, E, true); dirtyThumb = true; clearTimeout(thumbT); thumbT = setTimeout(saveThumb, 2500); rebuild(); paintHistory(); draw(); refresh('edit'); toast(`${H.at < H.steps.length - 1 ? 'Back to' : 'At'}: ${H.steps[H.at].label}`, 1200); }
-  function autoTone() {
-    if (!dec) return;
-    const k = Math.max(1, Math.round(Math.max(dec.img.width, dec.img.height) / 800)), img = shrink(dec.img, Math.round(Math.max(dec.img.width, dec.img.height) / k));
-    let ev = scannerEV(img); const st = stock(E.film.stock); if (st) ev -= 0; ev = Math.round(ev * 100) / 100;
-    // after that exposure: how much sits near white or near black?
-    const g = 2 ** ev / 65535; let hi = 0, lo = 0, n = 0;
-    for (let i = 0; i < img.data.length; i += 9) { const l = (0.2126 * img.data[i] + 0.7152 * img.data[i + 1] + 0.0722 * img.data[i + 2]) * g; if (l > 0.85) hi++; if (l < 0.012) lo++; n++; }
-    Object.assign(E, { exposure: clamp(ev, -5, 5), highlights: -Math.round(clamp((hi / n) * 600, 0, 70)), shadows: Math.round(clamp((lo / n) * 500, 0, 50)), contrast: 8, whites: 0, blacks: 0, vibrance: E.vibrance || 10 });
-    commit('Auto tone'); rebuild(); draw();
+  // Auto: brightness from a centre-weighted average (without burning the highlights), then contrast and the
+  // end points from how spread out the light is. Like Lightroom's Auto, a starting point, not a finished edit.
+  function autoTone(quiet) {
+    if (!dec || !src) return;
+    const img = shrink(dec.img, 700), d = img.data, w = img.width, hh = img.height, off = Math.log2(src.gain || 1) + (src.baseEV || 0);
+    const L = []; let acc = 0, ws = 0;
+    for (let y = 0; y < hh; y += 2) for (let x = 0; x < w; x += 2) {
+      const i = (y * w + x) * 3, l = Math.max(1e-5, (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 65535), cw = 1 + Math.max(0, 1 - Math.hypot(x / w - 0.5, y / hh - 0.5) * 2);
+      acc += cw * Math.log2(l); ws += cw; L.push(l);
+    }
+    L.sort((a, b) => a - b);
+    const pct = (q) => L[Math.min(L.length - 1, Math.floor(q * L.length))];
+    const key = 2 ** (acc / ws), hi = pct(0.995);
+    let ev = Math.min(Math.log2(0.15 / key), Math.log2(1.7 / hi));
+    ev = clamp(Math.round(ev * 100) / 100, -5, 5);
+    const g = 2 ** ev, spread = Math.log2(pct(0.95) * g + 1e-4) - Math.log2(pct(0.05) * g + 1e-4);
+    const lo = pct(0.005) * g, top = hi * g;
+    Object.assign(E, {
+      exposure: clamp(Math.round((ev - off) * 100) / 100, -5, 5),
+      contrast: Math.round(clamp((7.5 - spread) * 7, -10, 35)),
+      highlights: -Math.round(clamp((top - 0.9) * 60, 0, 60)),
+      shadows: Math.round(clamp((0.02 - pct(0.1) * g) * 1500, 0, 45)),
+      whites: Math.round(clamp((0.9 - top) * 40, -20, 30)),
+      blacks: Math.round(clamp(-(lo - 0.002) * 2500, -30, 10)),
+      vibrance: E.vibrance || 12,
+    });
+    commit('Auto tone'); if (!quiet) { rebuild(); draw(); }
   }
 
   // ---------- panels
@@ -198,7 +218,7 @@ export function Develop() {
     histListeners = new Set();
     rightBody.replaceChildren(...(tool ? [toolDrawer()] : []), ...panels(ctx), h('div.rfoot', {},
       h('button.btn', { onclick: () => prevSettings(), title: 'Settings from the photo before this one' }, 'Previous'),
-      h('button.btn', { onclick: () => { setEdit(fresh(), 'Reset'); } }, 'Reset')));
+      h('button.btn', { onclick: () => { setEdit(cat.freshOf(p), 'Reset'); } }, 'Reset')));
     rightBody.scrollTop = sc;
     paintTools();
   }
@@ -249,12 +269,12 @@ export function Develop() {
   function paintSnaps() {
     if (!snapList || !p) return;
     const list = p.f.snaps || [];
-    snapList.replaceChildren(...(list.length ? list.map((s, i) => h('button.hitem', { onclick: () => setEdit(complete(s.e), `Snapshot: ${s.name}`), oncontextmenu: (ev) => menu(ev, [
-      { label: 'Update with current settings', fn: () => { s.e = cat.compact(E); cat.save(p.A); toast('Snapshot updated.'); } },
+    snapList.replaceChildren(...(list.length ? list.map((s, i) => h('button.hitem', { onclick: () => setEdit(cat.completeFor(p, s.e), `Snapshot: ${s.name}`), oncontextmenu: (ev) => menu(ev, [
+      { label: 'Update with current settings', fn: () => { s.e = cat.compact(E, cat.baseOf(p)); cat.save(p.A); toast('Snapshot updated.'); } },
       { label: 'Rename\u2026', fn: async () => { const n = await prompt2('Rename snapshot', 'Name', s.name); if (n) { s.name = n; cat.save(p.A); paintSnaps(); } } },
       { label: 'Delete', fn: () => { list.splice(i, 1); cat.save(p.A); paintSnaps(); } }]) }, s.name)) : [h('p.hint', {}, 'Snapshots keep a version of this photo\u2019s edit to come back to.')]));
   }
-  async function newSnapshot() { const n = await prompt2('New snapshot', 'Name', new Date().toLocaleString()); if (!n) return; (p.f.snaps ||= []).push({ name: n, e: cat.compact(E) }); cat.save(p.A); paintSnaps(); }
+  async function newSnapshot() { const n = await prompt2('New snapshot', 'Name', new Date().toLocaleString()); if (!n) return; (p.f.snaps ||= []).push({ name: n, e: cat.compact(E, cat.baseOf(p)) }); cat.save(p.A); paintSnaps(); }
   function paintPresets() {
     if (!presetList) return;
     const user = C.settings.presets || [];

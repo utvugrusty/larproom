@@ -52,7 +52,12 @@ When you update from a Mac, Windows or Linux copy of Larproom, the app also down
 ## Photos
 
 Most RAW formats are supported, including Nikon NEF, Sony ARW, Canon CR2 and CR3, Fujifilm RAF, Olympus ORF,
-Panasonic RW2 and Adobe DNG.
+Panasonic RW2 and Adobe DNG (iPhone ProRAW too). JPEG, PNG and WebP work as well: with no edits they look exactly as
+they went in. When a camera shoots RAW + JPEG, only the RAW is imported.
+
+A RAW photo gets an automatic starting point the first time it opens (exposure, contrast, whites and blacks), like
+Lightroom's auto tone; turn it off in Settings. A DNG's own baseline exposure and tone curve are used, as Lightroom does,
+so iPhone ProRAW opens looking like it does on the phone (and isn't auto toned).
 
 ## Updates
 

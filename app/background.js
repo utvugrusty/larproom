@@ -17,7 +17,7 @@ export async function renderThumb(p, decoded) {
   const P = pipe();
   const d = decoded || (await decodeHalf(cat.pathOf(p)));
   cat.setMeta(p, d.meta);
-  const src = P.setSource(fit(d.img, 1600), { w: d.meta.width, h: d.meta.height });
+  const src = P.setSource(fit(d.img, 1600), d.meta);
   try {
     const e = cat.editOf(p), cs = cropSize(src, e), k = Math.min(1, 640 / Math.max(cs.w, cs.h)), W = Math.max(8, Math.round(cs.w * k)), H = Math.max(8, Math.round(cs.h * k));
     const px = await P.renderFull({ src, edit: e, stock: cat.stockOf(e.film.stock), seed: seedOf(p), brush: brushFor(e, src) }, W, H);
@@ -32,7 +32,7 @@ export async function renderExport(p, size, deep, onTile) {
   const d = await decodeFull(cat.pathOf(p));
   cat.setMeta(p, d.meta);
   const img = fit(d.img, P.max - 64);
-  const src = P.setSource(img, { w: d.meta.width, h: d.meta.height });
+  const src = P.setSource(img, d.meta);
   d.img = null;
   try {
     const e = cat.editOf(p), cs = cropSize(src, e);

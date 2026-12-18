@@ -94,7 +94,7 @@ void main() {
 }`;
 
 export const MAIN = HEAD + `
-uniform sampler2D uScene, uMask1, uMask2, uFeatS, uFeat; uniform sampler3D uLut;
+uniform sampler2D uScene, uMask1, uMask2, uFeatS, uFeat, uTC; uniform sampler3D uLut; uniform bool uTCOn;
 uniform vec2 uQ0, uQd;
 uniform vec3 uNR;                       // luminance amount, luminance detail, colour amount
 uniform float uDehaze, uClarity, uTexture, uClarLod, uHazeLod;
@@ -135,8 +135,14 @@ vec3 colour(vec3 c, float vib) {
   return r + mm;
 }
 vec3 srgb(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
+float tc(float x) { return texture(uTC, vec2(clamp(x, 0.0, 1.0) * (1023.0 / 1024.0) + 0.5 / 1024.0, 0.5)).r; }
 vec3 neutral(vec3 c) {                    // no film: a clean, even rendering from the same log
   vec3 lin = (pow(vec3(10.0), (c * 1023.0 - 685.0) / 300.0) - CB) / (1.0 - CB);
+  if (uTCOn) {                            // the DNG's own curve, keeping each colour's hue (as Adobe's RGB tone does)
+    vec3 v = clamp(lin, 0.0, 1.0); float mx = max(v.r, max(v.g, v.b)), mn = min(v.r, min(v.g, v.b)), Mx = tc(mx), Mn = tc(mn);
+    vec3 o = mx > mn ? Mn + (Mx - Mn) * (v - mn) / (mx - mn) : vec3(Mx);
+    return srgb(o);
+  }
   vec3 x = max(lin, 0.0) * 0.8;
   return srgb((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
 }

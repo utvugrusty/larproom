@@ -40,7 +40,7 @@ export function importPhotos(intoDir, dropped) {
           h('div.ph', {}, h('img', { alt: '' })), h('input', { type: 'checkbox', checked: sel.has(i), onchange: (e) => { e.target.checked ? sel.add(i) : sel.delete(i); el.classList.toggle('on', e.target.checked); paintCount(); } }), h('span', {}, f.name));
         io.observe(el); return el;
       }));
-      if (!files.length) grid.append(h('div.empty', {}, source ? 'No RAW photos here.' : 'Pick a card or a folder.'));
+      if (!files.length) grid.append(h('div.empty', {}, source ? 'No photos here. Larproom takes RAW files, JPEG, PNG and WebP.' : 'Pick a card or a folder.'));
       paintCount();
     }
     const paintCount = () => { count.textContent = files.length ? `${sel.size} of ${files.length} checked` : ''; go.disabled = !sel.size; go.textContent = sel.size ? `Import ${sel.size}` : 'Import'; };

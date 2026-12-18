@@ -20,11 +20,13 @@ export const DEFAULT = Object.freeze({
   vignette: { amount: 0, midpoint: 50, roundness: 0, feather: 50, highlights: 0 },
   masks: [], spots: [],
 });
+// a JPEG or PNG is already finished: it starts with no sharpening or noise reduction
+export const IMAGE_BASE = Object.freeze({ ...JSON.parse(JSON.stringify(DEFAULT)), detail: { ...DEFAULT.detail, amount: 0, color: 0 } });
 export const clone = (x) => JSON.parse(JSON.stringify(x));
-export const fresh = () => clone(DEFAULT);
+export const fresh = (base = DEFAULT) => clone(base);
 // fill in anything an older edit is missing
-export function complete(e) {
-  const d = fresh();
+export function complete(e, base = DEFAULT) {
+  const d = fresh(base);
   if (!e) return d;
   for (const k of Object.keys(d)) {
     if (e[k] === undefined) continue;

@@ -45,6 +45,8 @@ export function panels(ctx) {
   const on = !!st;
   let q = '';
   const list = h('div.films');
+  // the stock list, in groups that fold away; the folds are remembered
+  let shut; try { shut = new Set(JSON.parse(localStorage.getItem('filmGroups') || '[]')); } catch { shut = new Set(); }
   const paintList = () => {
     const ql = q.toLowerCase();
     list.replaceChildren(
@@ -52,11 +54,15 @@ export function panels(ctx) {
       ...KIND.flatMap(([k, label]) => {
         const ss = C.stocks.filter((s) => kindOf(s) === k && (!ql || `${s.brand} ${s.name} ${s.note}`.toLowerCase().includes(ql)));
         if (!ss.length) return [];
-        return [h('div.fgroup', {}, label), ...ss.map((s) => h('button.film' + (st && st.key === s.key ? '.on' : ''), { title: s.note, onclick: () => setStock(s.key), onmouseenter: () => ctx.preview(s.key), onmouseleave: () => ctx.preview(null) },
-          h('i', { class: 'k-' + k }), h('span', {}, h('b', {}, s.name), h('em', {}, s.brand)), h('small', {}, `ISO ${s.iso}`)))];
+        const open = ql || !shut.has(k), has = st && kindOf(st) === k;
+        const head = h('button.fgroup' + (open ? '.open' : ''), { onclick: () => { shut.has(k) ? shut.delete(k) : shut.add(k); try { localStorage.setItem('filmGroups', JSON.stringify([...shut])); } catch {} paintList(); } },
+          icon('chevron', 10), h('span', {}, label), h('em', {}, has && !open ? `${st.name} \u00B7 ${ss.length}` : ss.length));
+        return [head, ...(open ? ss.map((s) => h('button.film' + (st && st.key === s.key ? '.on' : ''), { title: s.note, onclick: () => setStock(s.key), onmouseenter: () => ctx.preview(s.key), onmouseleave: () => ctx.preview(null) },
+          h('i', { class: 'k-' + k }), h('span', {}, h('b', {}, s.name), h('em', {}, s.brand)), h('small', {}, `ISO ${s.iso}`))) : [])];
       }));
-    const a = list.querySelector('.on'); if (a) requestAnimationFrame(() => { if (a.offsetTop < list.scrollTop || a.offsetTop > list.scrollTop + list.clientHeight - 30) list.scrollTop = a.offsetTop - 60; });
+    const a = list.querySelector('.film.on'); if (a) requestAnimationFrame(() => { if (a.offsetTop < list.scrollTop || a.offsetTop > list.scrollTop + list.clientHeight - 30) list.scrollTop = a.offsetTop - 60; });
   };
+  const collapseAll = (v) => { shut = new Set(v ? KIND.map(([k]) => k) : []); try { localStorage.setItem('filmGroups', JSON.stringify([...shut])); } catch {} paintList(); };
   const setStock = (k) => { ctx.preview(null); ctx.input('film.stock', k); ctx.commit(k ? `Film: ${C.stocks.find((s) => s.key === k).name}` : 'Film: none'); ctx.rebuild(); };
   paintList();
   const stat = (name, v) => h('div.stat', {}, h('span', {}, name), h('i', {}, h('b', { style: { width: `${Math.round(clamp(v, 0, 1) * 100)}%` } })));
@@ -64,9 +70,10 @@ export function panels(ctx) {
   out.push(panel('film', 'Film', [
     h('div.filmcard' + (on ? '' : '.none'), {},
       h('div.fc-head', {}, h('div', {}, h('small', {}, on ? `${st.brand} \u00B7 ISO ${st.iso} \u00B7 ${st.process}` : 'No film'), h('b', {}, on ? st.name : 'Neutral rendering')), on ? h('button.mini', { title: 'No film', onclick: () => setStock(null) }, icon('x', 13)) : null),
-      h('p', {}, on ? (B.line || st.note) : 'A clean, even rendering of the RAW. Pick a film below to develop the photo through it, with its colour, grain and glow.'),
+      h('p', {}, on ? (B.line || st.note) : 'A clean, even rendering of the photo. Pick a film below to develop the photo through it, with its colour, grain and glow.'),
       on && S2 ? h('div.stats', {}, stat('Contrast', S2.contrast), stat('Colour', S2.punch), stat('Warmth', S2.warmth), stat('Grain', S2.grain), stat('Halation', S2.halation)) : null),
-    h('div.fsearch', {}, icon('search', 13), h('input', { type: 'search', placeholder: 'Find a film', oninput: (ev2) => { q = ev2.target.value; paintList(); } })),
+    h('div.fsearch', {}, icon('search', 13), h('input', { type: 'search', placeholder: 'Find a film', oninput: (ev2) => { q = ev2.target.value; paintList(); } }),
+      h('button.link', { title: 'Fold every group', onclick: () => collapseAll(true) }, 'Fold'), h('button.link', { title: 'Open every group', onclick: () => collapseAll(false) }, 'Open')),
     list,
     S('Strength', 'film.strength', 0, 100, { def: 100, disabled: !on }),
     S('Push / pull', 'film.push', -2, 3, { step: 0.1, fmt: (v) => (Math.abs(v) < 0.05 ? 'Box' : (v > 0 ? '+' : '') + v.toFixed(1)), disabled: !on }),

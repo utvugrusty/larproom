@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
+const IMG_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const RAW_EXT = new Set(['.nef', '.nrw', '.arw', '.srf', '.sr2', '.cr2', '.cr3', '.crw', '.raf', '.dng', '.orf', '.rw2', '.pef', '.srw', '.3fr', '.iiq', '.erf', '.kdc', '.mrw', '.x3f',
   '.rwl', '.raw', '.dcr', '.mef', '.mos', '.cap', '.fff', '.gpr', '.rwz', '.bay', '.ari', '.mdc', '.dc2', '.k25', '.kc2', '.dcs', '.cs1', '.ptx', '.pxn']);
 // the repo is being renamed; ask the new name first, the old one after (GitHub forwards it)
@@ -76,14 +77,18 @@ function writeJSON(p, v) {
 }
 
 // ---- cards
+const isPhoto = (n) => { const x = path.extname(n).toLowerCase(); return RAW_EXT.has(x) || IMG_EXT.has(x); };
+// a camera shooting RAW + JPEG writes both: the RAW is the photo, the JPEG is left out
+function rawTwins(names) { const s = new Set(); for (const n of names) if (RAW_EXT.has(path.extname(n).toLowerCase())) s.add(path.basename(n, path.extname(n)).toLowerCase()); return s; }
 async function listRaw(dir, depth = 0, out = []) {
   let ents;
   try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return out; }
+  const twins = rawTwins(ents.map((e) => e.name));
   for (const e of ents) {
     if (e.name.startsWith('.')) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory() && depth < 4) await listRaw(p, depth + 1, out);
-    else if (e.isFile() && RAW_EXT.has(path.extname(e.name).toLowerCase())) {
+    else if (e.isFile() && isPhoto(e.name) && !(IMG_EXT.has(path.extname(e.name).toLowerCase()) && twins.has(path.basename(e.name, path.extname(e.name)).toLowerCase()))) {
       try { const st = await fsp.stat(p); out.push({ path: p, name: e.name, size: st.size, mtime: st.mtimeMs }); } catch {}
     }
   }
@@ -302,7 +307,7 @@ async function gather(paths) {
   for (const p of paths) {
     let st; try { st = await fsp.stat(p); } catch { continue; }
     const found = st.isDirectory() ? await listRaw(p)
-      : RAW_EXT.has(path.extname(p).toLowerCase()) ? [{ path: p, name: path.basename(p), size: st.size, mtime: st.mtimeMs }] : [];
+      : isPhoto(p) ? [{ path: p, name: path.basename(p), size: st.size, mtime: st.mtimeMs }] : [];
     for (const f of found) if (!seen.has(f.path)) { seen.add(f.path); files.push(f); }
   }
   files.sort((x, y) => x.mtime - y.mtime || x.name.localeCompare(y.name));
@@ -416,7 +421,7 @@ app.whenReady().then(() => {
       props = c.response === 0 ? ['openDirectory'] : ['openFile', 'multiSelections'];
     }
     const r = await dialog.showOpenDialog(win, { properties: props, title: 'Pick a folder or photos',
-      filters: props.includes('openDirectory') && props.length === 1 ? undefined : [{ name: 'RAW photos', extensions: [...RAW_EXT].map((x) => x.slice(1)) }, { name: 'All files', extensions: ['*'] }] });
+      filters: props.includes('openDirectory') && props.length === 1 ? undefined : [{ name: 'Photos', extensions: [...RAW_EXT, ...IMG_EXT].map((x) => x.slice(1)) }, { name: 'All files', extensions: ['*'] }] });
     if (r.canceled || !r.filePaths.length) return null;
     return { folder: r.filePaths.length === 1 ? r.filePaths[0] : null, files: await gather(r.filePaths) };
   });

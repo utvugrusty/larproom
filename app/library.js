@@ -48,7 +48,7 @@ export function Library() {
   function paintGrid() {
     if (!grid) return;
     grid.style.setProperty('--cell', V.grid + 'px');
-    if (!V.list.length) { grid.replaceChildren(h('div.empty', {}, C.photos.length ? h('p', {}, 'No photos match.') : [h('h2', {}, 'Welcome to Larproom'), h('p', {}, 'Bring in RAW photos from a memory card or a folder to get started.'), h('button.btn.primary', { onclick: () => actions.import() }, icon('import'), 'Import photos\u2026')])); return; }
+    if (!V.list.length) { grid.replaceChildren(h('div.empty', {}, C.photos.length ? h('p', {}, 'No photos match.') : [h('h2', {}, 'Welcome to Larproom'), h('p', {}, 'Bring in photos (RAW, JPEG or PNG) from a memory card or a folder to get started.'), h('button.btn.primary', { onclick: () => actions.import() }, icon('import'), 'Import photos\u2026')])); return; }
     const keys = V.list.map((p) => p.key).join('|');
     if (grid.dataset.keys !== keys) { grid.dataset.keys = keys; grid.replaceChildren(...V.list.map((p) => { const c = cell(p, 'gc'); c.append(h('div.cap', {}, h('span', {}, cat.nameOf(p)))); return c; })); }
     else for (const el of grid.children) { const p = C.byKey.get(el.dataset.key); if (p) decorate(el, p); }

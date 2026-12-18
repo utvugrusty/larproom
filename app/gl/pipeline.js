@@ -83,7 +83,7 @@ export class Pipeline {
   }
 
   // ---------- the source picture: linear 16-bit RGB in, a float texture with mipmaps out
-  setSource(img, full) {
+  setSource(img, meta = {}) {
     const gl = this.gl;
     const raw = gl.createTexture();
     gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, raw); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
@@ -96,9 +96,16 @@ export class Pipeline {
     gl.drawBuffers([gl.COLOR_ATTACHMENT0]); gl.viewport(0, 0, img.width, img.height); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, tex); gl.generateMipmap(gl.TEXTURE_2D);
     gl.deleteFramebuffer(fbo); gl.deleteTexture(raw);
-    return { tex, w: img.width, h: img.height, full: full || { w: img.width, h: img.height } };
+    const src = { tex, w: img.width, h: img.height, full: { w: meta.width || img.width, h: meta.height || img.height }, gain: meta.gain || 1, baseEV: meta.baseEV || 0, tone: null };
+    // a DNG's own tone curve, as 1024 steps over 0..1 of linear light
+    if (meta.tone && meta.tone.length >= 4) {
+      const T = meta.tone, n = T.length / 2, lut = new Float32Array(1024);
+      for (let i = 0, k = 0; i < 1024; i++) { const x = i / 1023; while (k < n - 2 && T[(k + 1) * 2] < x) k++; const x0 = T[k * 2], y0 = T[k * 2 + 1], x1 = T[k * 2 + 2], y1 = T[k * 2 + 3]; lut[i] = x1 > x0 ? y0 + ((y1 - y0) * Math.min(1, Math.max(0, x - x0))) / (x1 - x0) : y1; }
+      src.tone = this.texture(1024, 1, gl.R16F, gl.RED, gl.FLOAT, gl.LINEAR, lut);
+    }
+    return src;
   }
-  freeSource(s) { if (s && s.tex) this.gl.deleteTexture(s.tex); }
+  freeSource(s) { if (s && s.tex) this.gl.deleteTexture(s.tex); if (s && s.tone) this.gl.deleteTexture(s.tone); }
 
   async lut(key) {
     if (!this.luts.has(key)) this.luts.set(key, (async () => this.tex3(33, parseLut(await (await fetch(`films/luts/${key}.lut`)).arrayBuffer())))());
@@ -163,7 +170,7 @@ export class Pipeline {
     this.setBrush(o.brush || null);
     const spots = (e.spots || []).slice(0, 32), SA = new Float32Array(128), SB = new Float32Array(128);
     spots.forEach((s, i) => { SA.set([s.x, s.y, s.sx, s.sy], i * 4); SB.set([s.r, (s.feather ?? 50) / 100, (s.opacity ?? 100) / 100, s.mode === 'clone' ? 0 : 1], i * 4); });
-    const wb = wbMul(e.temp, e.tint), ex = 2 ** (e.exposure + (st ? st.ev : 0));
+    const wb = wbMul(e.temp, e.tint), ex = 2 ** (e.exposure + (st ? st.ev : 0) + (src.baseEV || 0)) * (src.gain || 1);
     const scene = (T, q0, qd, n) => {
       this.use(this.P.SCENE).t('uSrc', src.tex).t('uBrush', this.brushTex, gl.TEXTURE_2D_ARRAY)
         .f('uQ0', ...q0).f('uQd', ...qd).f('uCrop', ...G.crop).f('uAo', G.Ao).f('uK', G.k).f('uDiag', G.diag).f('uSrcA', G.srcA)
@@ -193,7 +200,7 @@ export class Pipeline {
     const pp = st ? pushPull(e.film.push || 0) : { contrast: 1, sat: 1, shadow: 0, grain: 1 };
     const hsl = e.hsl, hslOn = [...hsl.h, ...hsl.s, ...hsl.l].some((v) => v);
     const rf = this.target('rFilm', W, H, [HF]);
-    this.use(this.P.MAIN).t('uScene', rs.tex[0]).t('uMask1', rs.tex[1]).t('uMask2', rs.tex[2]).t('uFeatS', fs.tex[0]).t('uFeat', ft.tex[0]).t('uLut', lut, gl.TEXTURE_3D)
+    this.use(this.P.MAIN).t('uScene', rs.tex[0]).t('uMask1', rs.tex[1]).t('uMask2', rs.tex[2]).t('uFeatS', fs.tex[0]).t('uFeat', ft.tex[0]).t('uLut', lut, gl.TEXTURE_3D).t('uTC', src.tone || this.zero).i('uTCOn', src.tone ? 1 : 0)
       .f('uQ0', ...q0).f('uQd', ...qd)
       .f('uNR', e.detail.nr / 100, e.detail.nrDetail / 100, (e.detail.color / 100) * 0.6)
       .f('uDehaze', e.dehaze / 100).f('uClarity', e.clarity / 100).f('uTexture', e.texture / 100).f('uClarLod', lg(0.015 * fl)).f('uHazeLod', lg(0.04 * fl))

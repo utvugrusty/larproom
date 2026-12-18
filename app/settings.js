@@ -26,6 +26,9 @@ export async function settingsDialog(updatesFirst) {
       seg([['stable', 'Stable'], ['beta', 'Beta']], C.settings.channel || 'stable', (v) => { C.settings.channel = v; cat.saveSettings(); updateFlow(upd); }),
       h('p.hint', {}, 'Beta gets new features first, and sometimes new bugs.'), upd,
       check('Check for updates when Larproom starts', C.settings.autoUpdate !== false, (v) => { C.settings.autoUpdate = v; cat.saveSettings(); })),
+    h('div.erow', {}, h('div.plabel', {}, 'Editing'),
+      check('Auto tone a RAW photo the first time it opens', C.settings.autoTone !== false, (v) => { C.settings.autoTone = v; cat.saveSettings(); }),
+      h('p.hint', {}, 'Sets exposure, contrast and the tones to a natural starting point, as Lightroom\u2019s auto tone does. JPEG and PNG photos, and DNGs that carry their own look (iPhone ProRAW), are left as they are.')),
     h('div.erow', {}, h('div.plabel', {}, 'Library'), h('p.hint', {}, C.info.rolls), h('button.btn', { onclick: () => api.open(C.info.rolls) }, 'Show the library folder')),
     h('div.erow', {}, h('div.plabel', {}, 'About'), h('p', {}, `Larproom ${C.info.version}`), h('button.link', { onclick: aboutDialog }, 'Credits and licences')));
   if (updatesFirst) updateFlow(upd); else upd.append(h('button.btn', { onclick: () => updateFlow(upd) }, 'Check for updates'));
