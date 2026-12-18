@@ -296,7 +296,6 @@ function installUpdate() {
   return true;
 }
 
-// the menu bar: every shortcut has a place you can find it
 // every RAW photo in these files and folders, oldest first
 async function gather(paths) {
   const seen = new Set(), files = [];
@@ -307,8 +306,11 @@ async function gather(paths) {
     for (const f of found) if (!seen.has(f.path)) { seen.add(f.path); files.push(f); }
   }
   files.sort((x, y) => x.mtime - y.mtime || x.name.localeCompare(y.name));
+  const done = readJSON(path.join(DATA, 'imported.json'), {});
+  for (const f of files) { f.importedIn = done[importKey(f)] || null; f.imported = !!f.importedIn; }
   return files;
 }
+// the menu bar: every shortcut has a place you can find it
 function menuBar(win) {
   const send = (id) => () => win.webContents.send('menu', id);
   const mac = process.platform === 'darwin';
@@ -321,25 +323,36 @@ function menuBar(win) {
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
     ] }] : []),
     { label: 'File', submenu: [
-      { label: 'Import Photos…', accelerator: 'CmdOrCtrl+I', click: send('new-edit') },
-      { label: 'New Darkroom Roll…', accelerator: 'CmdOrCtrl+N', click: send('new-blind') },
+      { label: 'Import Photos…', accelerator: 'CmdOrCtrl+Shift+I', click: send('import') },
+      { label: 'Export…', accelerator: 'CmdOrCtrl+Shift+E', click: send('export') },
       { type: 'separator' },
-      { label: 'Develop / Print Roll…', accelerator: 'CmdOrCtrl+E', click: send('export') },
-      { label: 'Delete Roll…', accelerator: 'CmdOrCtrl+Backspace', click: send('delete') },
-      { type: 'separator' },
-      { label: 'Show Rolls Folder', accelerator: 'CmdOrCtrl+Shift+R', click: send('rolls-folder') },
-      { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: send('home') },
+      { label: 'New Album…', click: send('new-album') },
+      { label: 'Show Library Folder', click: send('rolls-folder') },
       ...(mac ? [] : [{ type: 'separator' }, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { role: 'quit' }]),
     ] },
-    { label: 'Edit', submenu: [{ label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: send('undo') }, { label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z', click: send('redo') }, { type: 'separator' }, { label: 'Copy Settings', accelerator: 'Shift+CmdOrCtrl+C', click: send('copy-settings') }, { label: 'Paste Settings', accelerator: 'Shift+CmdOrCtrl+V', click: send('paste-settings') }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'Edit', submenu: [
+      { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: send('undo') }, { label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z', click: send('redo') },
+      { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+    ] },
+    { label: 'Photo', submenu: [
+      { label: 'Copy Settings…', click: send('copy-settings') },
+      { label: 'Paste Settings', click: send('paste-settings') },
+      { label: 'Sync Settings…', click: send('sync') },
+      { label: 'Reset Edits', click: send('reset-edit') },
+      { type: 'separator' },
+      { label: 'Create Virtual Copy', click: send('virtual-copy') },
+      { label: 'Remove Photo…', click: send('remove') },
+    ] },
     { label: 'View', submenu: [
-      { label: 'Film Fridge', accelerator: 'CmdOrCtrl+F', click: send('fridge') },
-      { label: 'Whole Roll', accelerator: 'CmdOrCtrl+G', click: send('roll') },
+      { label: 'Library', click: send('library') },
+      { label: 'Develop', click: send('develop') },
+      { type: 'separator' },
+      { label: 'Hide Side Panels', click: send('panels') },
       { type: 'separator' }, { role: 'togglefullscreen' },
     ] },
     { role: 'windowMenu' },
     { role: 'help', submenu: [
-      { label: 'Controls', click: send('controls') },
+      { label: 'Keyboard Shortcuts', click: send('shortcuts') },
       { label: 'Larproom on GitHub', click: () => shell.openExternal('https://github.com/utvugrusty/larproom') },
     ] },
   ]));
@@ -347,12 +360,16 @@ function menuBar(win) {
 function createWindow() {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({
-    width: Math.min(1280, width), height: Math.min(800, height), minWidth: 960, minHeight: 600,
-    backgroundColor: '#0b0a09', title: 'Larproom', autoHideMenuBar: true, icon: path.join(__dirname, 'app', 'icon.png'),
-    fullscreen: !!process.env.SteamDeck || (process.platform === 'linux' && width <= 1280 && height <= 800),
+    width: Math.min(1600, width), height: Math.min(1000, height), minWidth: 1000, minHeight: 640,
+    backgroundColor: '#1c1c1e', title: 'Larproom', autoHideMenuBar: true, icon: path.join(__dirname, 'app', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   menuBar(win);
+  // let the page write its last changes before the window goes
+  let allowClose = false;
+  win.on('close', (e) => { if (allowClose) return; e.preventDefault(); win.webContents.send('menu', 'before-close'); setTimeout(() => { allowClose = true; win.close(); }, 2000); });
+  ipcMain.removeHandler('close-ok');
+  ipcMain.handle('close-ok', () => { allowClose = true; win.close(); });
   win.loadURL('app://larproom/app/index.html');
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') win.setFullScreen(!win.isFullScreen());
@@ -362,7 +379,7 @@ function createWindow() {
 }
 
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.wasm': 'application/wasm',
-  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.lut': 'application/octet-stream' };
 
 app.whenReady().then(() => {
   setupDirs();
@@ -402,13 +419,6 @@ app.whenReady().then(() => {
       filters: props.includes('openDirectory') && props.length === 1 ? undefined : [{ name: 'RAW photos', extensions: [...RAW_EXT].map((x) => x.slice(1)) }, { name: 'All files', extensions: ['*'] }] });
     if (r.canceled || !r.filePaths.length) return null;
     return { folder: r.filePaths.length === 1 ? r.filePaths[0] : null, files: await gather(r.filePaths) };
-  });
-  // photos dropped on the window, or picked another way
-  ipcMain.handle('resolve', async (e, paths) => ({ files: await gather((paths || []).filter((p) => typeof p === 'string')) }));
-  ipcMain.handle('pickImage', async (e) => {
-    const win = BrowserWindow.fromWebContents(e.sender);
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], title: 'Pick a photo with the look you want', filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'tif', 'tiff'] }] });
-    return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
   });
   ipcMain.handle('rolls', () => {
     const out = [];
@@ -489,6 +499,17 @@ app.whenReady().then(() => {
     catch { await fsp.rm(full, { recursive: true, force: true }); return 'deleted'; }
   });
   ipcMain.handle('open', (e, p) => shell.openPath(p));
+  ipcMain.handle('resolve', async (e, paths) => ({ files: await gather((paths || []).filter((p) => typeof p === 'string')) }));
+  ipcMain.handle('pickDir', async (e) => {
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { properties: ['openDirectory', 'createDirectory'], title: 'Export to' });
+    return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+  });
+  // a photo's RAW file to the bin: only files inside the library
+  ipcMain.handle('trash', async (e, p) => {
+    const full = path.resolve(p);
+    if (!full.startsWith(path.resolve(ROLLS) + path.sep)) throw new Error('That file isn\'t in the library.');
+    try { await shell.trashItem(full); } catch { await fsp.rm(full, { force: true }); }
+  });
   ipcMain.handle('openExternal', (e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
   ipcMain.handle('update:check', async (e, channel) => {
     const beta = channel === 'beta';   // beta also sees pre-releases; stable only sees the latest full release

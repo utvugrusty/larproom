@@ -16,7 +16,7 @@ export function cineon(lin) {
   const v = (685 + LOG_K * Math.log(x)) / 1023;
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
-const MID = cineon(0.18);
+export const MID = cineon(0.18);
 
 // cineon() as a table: linear 0..16 in steps of 1/4096 (code is past 1 by 16, so it clips)
 const CIN_STEPS = 4096, CIN_MAX = 16;
@@ -299,7 +299,7 @@ function srgb(v) {
 // nothing repeats you could see) and laid over the frame from a spot each frame picks.
 const TILE = [1009, 1013, 1019, 1021];
 const tiles = new Map();
-function grainTile(f, sigma) {
+export function grainTile(f, sigma) {
   const key = `${f}|${sigma.toFixed(3)}`;
   if (tiles.has(key)) return tiles.get(key);
   const T = TILE[f];
